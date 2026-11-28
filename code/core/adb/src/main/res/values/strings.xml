@@ -33,7 +33,8 @@
     <string name="settings_air_adb_identity_response_missing">The wireless ADB shell identity response was invalid. Try again shortly.</string>
     <string name="settings_air_adb_wrong_identity">Wireless debugging is running with an unsupported identity. Start it as Android shell (UID 2000), or select Root.</string>
     <string name="settings_air_adb_connection_failed">The wireless ADB connection failed. Make sure Wireless debugging is still on.</string>
-    <string name="settings_air_adb_endpoint_not_found">Pairing is saved, but no wireless ADB port could be reached. Check Wireless debugging and try connecting again.</string>
+    <string name="settings_air_adb_endpoint_not_found">Pairing is saved, but Jiumi couldn’t find the wireless debugging connection port. Check Wireless debugging and retry.</string>
+    <string name="settings_air_adb_endpoint_unreachable">Jiumi found the wireless debugging connection port but couldn’t connect. Pairing is saved. Try connecting again.</string>
     <string name="settings_air_debug_port_invalid">Enter a port from 1 to 65535.</string>
     <string name="settings_air_local_adb_connection_failed">Could not connect to the local debugging port. Keep USB debugging enabled and approve the system debugging authorization prompt.</string>
     <string name="settings_air_local_port_close_failed">Could not confirm that the debugging port is closed; the port record was kept. Reconnect with Wi-Fi and try again.</string>

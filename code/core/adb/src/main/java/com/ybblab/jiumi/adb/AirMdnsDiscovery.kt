@@ -14,11 +14,15 @@ import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import java.net.Inet4Address
 import java.net.DatagramPacket
 import java.net.InetAddress
@@ -27,17 +31,22 @@ import java.net.MulticastSocket
 import java.nio.ByteBuffer
 import java.util.Locale
 
-class AirMdnsDiscovery(
+internal class AirMdnsDiscovery(
     private val context: Context,
     private val appScope: CoroutineScope,
     private val serviceType: String,
     private val onResolved: (List<InetSocketAddress>) -> Unit,
     private val onDiagnostic: (String) -> Unit = {},
-    private val loopbackOnly: Boolean = false
+    private val loopbackOnly: Boolean = false,
+    private val resolver: AirNsdResolver = AirNsdResolver(),
+    private val onLocalServiceLost: (() -> Unit)? = null,
+    private val onLocalPortFound: (() -> Unit)? = null
 ) {
     private val nsdManager: NsdManager
         get() = context.getSystemService(Context.NSD_SERVICE) as NsdManager
     private val resolveQueue = ArrayDeque<NsdServiceInfo>()
+    private val visibleServices = mutableSetOf<String>()
+    private val localServices = mutableSetOf<String>()
     private val discoveryListener = object : NsdManager.DiscoveryListener {
         override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
             nsdDiscoveryRequested = false
@@ -55,10 +64,20 @@ class AirMdnsDiscovery(
             nsdDiscoveryRequested = false
             onDiagnostic("nsd_stopped service=$serviceType")
         }
-        override fun onServiceLost(serviceInfo: NsdServiceInfo) {}
+        override fun onServiceLost(serviceInfo: NsdServiceInfo) {
+            val lostLocalService = synchronized(this@AirMdnsDiscovery) {
+                if (!running || onLocalServiceLost == null) return
+                val name = serviceInfo.serviceName
+                visibleServices.remove(name)
+                resolveQueue.removeAll { it.serviceName == name }
+                localServices.remove(name)
+            }
+            if (lostLocalService) onLocalServiceLost?.invoke()
+        }
         override fun onServiceFound(serviceInfo: NsdServiceInfo) {
             synchronized(this@AirMdnsDiscovery) {
                 if (!running || discovered) return
+                if (onLocalServiceLost != null) visibleServices.add(serviceInfo.serviceName)
                 onDiagnostic("service_found service=$serviceType")
                 resolveQueue.addLast(serviceInfo)
                 processQueue()
@@ -94,20 +113,22 @@ class AirMdnsDiscovery(
                 "nsd_start_exception service=$serviceType ${error::class.java.simpleName}"
             )
         }
-        startRawMdnsListener()
+        // Early connect discovery watches NSD for disappearance. The regular search also uses raw mDNS.
+        if (onLocalServiceLost == null) startRawMdnsListener()
     }
 
     @Synchronized
     fun stop() {
         running = false
         resolveQueue.clear()
+        visibleServices.clear()
+        localServices.clear()
         isResolving = false
         if (nsdDiscoveryRequested || registered) {
             runCatching { nsdManager.stopServiceDiscovery(discoveryListener) }
                 .onFailure { error ->
                     onDiagnostic(
-                        "nsd_stop_exception service=$serviceType ${error::class.java.simpleName}: " +
-                            error.message.orEmpty().take(120)
+                        "nsd_stop_exception service=$serviceType ${error::class.java.simpleName}"
                     )
                 }
         }
@@ -127,37 +148,24 @@ class AirMdnsDiscovery(
         if (isResolving || !running || discovered) return
         val serviceInfo = resolveQueue.removeFirstOrNull() ?: return
         isResolving = true
-        runCatching {
-            nsdManager.resolveService(serviceInfo, object : NsdManager.ResolveListener {
-                override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
-                    onDiagnostic("nsd_resolve_failed service=$serviceType code=$errorCode")
-                    synchronized(this@AirMdnsDiscovery) {
-                        isResolving = false
-                        processQueue()
-                    }
+        appScope.launch {
+            try {
+                val resolved = resolver.resolve(nsdManager, serviceInfo,
+                    isCurrent = { running && !discovered },
+                    onDiagnostic = { onDiagnostic("$it service=$serviceType") }
+                ) ?: return@launch
+                val hosts = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    resolved.hostAddresses
+                } else {
+                    @Suppress("DEPRECATION")
+                    listOfNotNull(resolved.host)
                 }
-
-                override fun onServiceResolved(serviceInfo: NsdServiceInfo) {
-                    val hosts = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                        serviceInfo.hostAddresses
-                    } else {
-                        @Suppress("DEPRECATION")
-                        listOfNotNull(serviceInfo.host)
-                    }
-                    probeLocalEndpointsWhenReady(serviceInfo.port, hosts)
-                    synchronized(this@AirMdnsDiscovery) {
-                        isResolving = false
-                        processQueue()
-                    }
+                probeLocalEndpointsWhenReady(resolved.port, hosts, serviceInfo.serviceName)
+            } finally {
+                synchronized(this@AirMdnsDiscovery) {
+                    isResolving = false
+                    processQueue()
                 }
-            })
-        }.onFailure { error ->
-            onDiagnostic(
-                "nsd_resolve_exception service=$serviceType ${error::class.java.simpleName}"
-            )
-            synchronized(this@AirMdnsDiscovery) {
-                isResolving = false
-                processQueue()
             }
         }
     }
@@ -165,15 +173,17 @@ class AirMdnsDiscovery(
     private fun notifyResolved(endpoints: List<InetSocketAddress>) {
         synchronized(this) {
             if (!running || discovered) return
-            discovered = true
-            stop()
+            if (onLocalServiceLost == null) {
+                discovered = true
+                stop()
+            }
         }
         val addresses = endpoints.joinToString(",") { it.address.localAdbAddressKind() }
         onDiagnostic("resolved service=$serviceType addresses=$addresses port=${endpoints.first().port}")
         onResolved(endpoints)
     }
 
-    private fun probeLocalEndpointsWhenReady(port: Int, hosts: List<InetAddress>) {
+    private fun probeLocalEndpointsWhenReady(port: Int, hosts: List<InetAddress>, serviceName: String? = null) {
         if (port !in 1..65535 || !running || discovered) return
         val addresses = localAdbCandidates(hosts, localWifiAddresses(context), loopbackOnly)
         if (addresses.isEmpty()) {
@@ -182,6 +192,11 @@ class AirMdnsDiscovery(
         }
         synchronized(this) {
             if (!running || discovered) return
+            if (onLocalServiceLost != null) {
+                if (serviceName == null || serviceName !in visibleServices) return
+                localServices.add(serviceName)
+            }
+            onLocalPortFound?.invoke()
             endpointProbes[port]?.let {
                 it.addresses.addAll(addresses)
                 return
@@ -405,3 +420,48 @@ internal fun localAdbCandidates(
 }
 
 internal fun InetAddress.localAdbAddressKind(): String = if (isLoopbackAddress) "loopback" else "wifi"
+
+/** Android's legacy NSD backend allows a single active resolution per client. */
+internal class AirNsdResolver {
+    private val mutex = Mutex()
+
+    @Suppress("DEPRECATION") // The oldest supported Android versions use ResolveListener.
+    suspend fun resolve(
+        manager: NsdManager,
+        service: NsdServiceInfo,
+        isCurrent: () -> Boolean,
+        onDiagnostic: (String) -> Unit
+    ): NsdServiceInfo? = mutex.withLock {
+        repeat(3) { attempt ->
+            if (!isCurrent()) return@withLock null
+            val result = CompletableDeferred<Resolution>()
+            try {
+                manager.resolveService(service, object : NsdManager.ResolveListener {
+                    override fun onResolveFailed(service: NsdServiceInfo, errorCode: Int) {
+                        result.complete(Resolution(errorCode = errorCode))
+                    }
+
+                    override fun onServiceResolved(service: NsdServiceInfo) {
+                        result.complete(Resolution(service = service))
+                    }
+                })
+            } catch (error: Exception) {
+                onDiagnostic("nsd_resolve_exception ${error.javaClass.simpleName}")
+                return@withLock null
+            }
+            val response = withTimeoutOrNull(6_000L) { result.await() }
+            if (!isCurrent()) return@withLock null
+            if (response == null) {
+                onDiagnostic("nsd_resolve_timeout")
+                return@withLock null
+            }
+            response.service?.let { return@withLock it }
+            onDiagnostic("nsd_resolve_failed code=${response.errorCode}")
+            if (response.errorCode != NsdManager.FAILURE_ALREADY_ACTIVE || attempt == 2) return@withLock null
+            delay(250L)
+        }
+        null
+    }
+
+    private data class Resolution(val service: NsdServiceInfo? = null, val errorCode: Int? = null)
+}
