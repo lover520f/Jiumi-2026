@@ -25,6 +25,8 @@ fun AirPairingFailure.messageRes(): Int = when (this) {
     AirPairingFailure.PAIRING_TIMEOUT -> R.string.settings_air_pairing_timeout
     AirPairingFailure.PAIRING_REJECTED -> R.string.settings_air_pairing_rejected
     AirPairingFailure.PAIRING_CONNECTION_FAILED -> R.string.settings_air_pairing_connection_failed
+    AirPairingFailure.PAIRING_HANDSHAKE_FAILED -> R.string.settings_air_pairing_handshake_failed
+    AirPairingFailure.PAIRING_KEY_UNAVAILABLE -> R.string.settings_air_pairing_key_unavailable
     AirPairingFailure.ADB_HEALTH_CHECK_FAILED -> R.string.settings_air_adb_health_check_failed
     AirPairingFailure.ADB_HEALTH_RESPONSE_MISSING ->
         R.string.settings_air_adb_health_response_missing

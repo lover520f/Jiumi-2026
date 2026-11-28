@@ -27,4 +27,4 @@ jobs:
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
       - name: Lint and debug build
-        run: ./gradlew --no-daemon :app:lintDebug :app:assembleDebug
+        run: ./gradlew --no-daemon :app:lintDebug :core:adb:lintDebug :app:assembleDebug
