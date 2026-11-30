@@ -527,7 +527,6 @@
     <string name="apps_disabled_at">停用时间</string>
     <string name="apps_deleted_at">卸载时间</string>
     <string name="apps_sort_time_option">按%1$s（%2$s）</string>
-    <string name="apps_sort_time_unknown">时间未知</string>
     <string name="apps_sort_desc">排序在各分类内生效。停用和卸载时间来自揪咪确认成功的操作记录，时间未知的应用排在各组末尾。</string>
     <plurals name="apps_package_total">
         <item quantity="other">%1$s 个包</item>

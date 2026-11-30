@@ -232,7 +232,6 @@ fun AppsScreen(controller: MonitorController, preferences: AppPreferences, label
             list.forEachIndexed { index, (app, name) ->
                 item(key = "${if (app.module) "apex" else "app"}-${app.pkg}") {
                     val timeText = if (sort == AppSort.NAME) null else chosen.timeOf(app)?.let { shortDateTime(it) }
-                        ?: stringResource(R.string.apps_sort_time_unknown)
                     AppListRow(controller, labels, app, name, first = index == 0, last = index == list.lastIndex,
                         timeText = timeText,
                         onClick = { if (app.module) onOpenModule(app.pkg) else onOpenApp(AppKey(app.uid, app.pkg)) }) {

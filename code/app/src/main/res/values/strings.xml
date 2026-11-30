@@ -534,7 +534,6 @@
     <string name="apps_disabled_at">Disable time</string>
     <string name="apps_deleted_at">Uninstall time</string>
     <string name="apps_sort_time_option">%1$s (%2$s)</string>
-    <string name="apps_sort_time_unknown">Time unknown</string>
     <string name="apps_sort_desc">Sorting applies within each group. Disable and uninstall times come from actions Jiumi verified. Apps with unknown times appear last in their group.</string>
     <plurals name="apps_package_total">
         <item quantity="one">%1$s package</item>
