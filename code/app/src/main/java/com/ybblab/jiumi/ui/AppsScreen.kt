@@ -151,16 +151,9 @@ fun AppsScreen(controller: MonitorController, preferences: AppPreferences, label
                     (q.isEmpty() || name.contains(q, ignoreCase = true) || app.pkg.contains(q, ignoreCase = true))
             }
     }
-    val groups = remember(matching, sort) {
-        if (sort == AppSort.NAME) matching.sortedWith(appNameOrder).groupBy { AppGroup.of(it.first) }.toSortedMap()
-        else emptyMap()
-    }
-    val chronological = remember(matching, chosen, sort) {
-        if (sort == AppSort.NAME) emptyList() else matching.sortedWith(chosen.orderByTime(sort))
-    }
-    val sections: Map<AppGroup?, List<Pair<ListedApp, String>>> = remember(groups, chronological, sort) {
-        if (sort == AppSort.NAME) groups.entries.associate { it.key to it.value }
-        else mapOf(null to chronological)
+    val groups = remember(matching, chosen, sort) {
+        val order = if (sort == AppSort.NAME) appNameOrder else chosen.orderByTime(sort)
+        matching.groupBy { AppGroup.of(it.first) }.toSortedMap().mapValues { (_, rows) -> rows.sortedWith(order) }
     }
     val listState = rememberLazyListState()
     val listOrder = "${chosen.name}:${sort.name}"
@@ -200,27 +193,12 @@ fun AppsScreen(controller: MonitorController, preferences: AppPreferences, label
             )
             Spacer(Modifier.height(10.dp))
             SearchField(query, onChange = { query = it })
-            if (sort == AppSort.NAME) {
-                Spacer(Modifier.height(6.dp))
-                GroupStats(counts = groups.mapValues { it.value.size }, current = current, onJump = { group ->
-                    titleIndex[group]?.let { scope.launch { listState.animateScrollToItem(it) } }
-                })
-            }
+            Spacer(Modifier.height(6.dp))
+            GroupStats(counts = groups.mapValues { it.value.size }, current = current, onJump = { group ->
+                titleIndex[group]?.let { scope.launch { listState.animateScrollToItem(it) } }
+            })
         }
     }) { top ->
-    // What the fast-scroll bubble says for each item of the list: the group, and the initial of the app.
-    val groupNames = AppGroup.entries.associateWith { stringResource(it.label) }
-    val itemLabels = remember(groups, header, groupNames) {
-        buildList {
-            repeat(header) { add(null) }
-            groups.forEach { (group, list) ->
-                val name = groupNames.getValue(group)
-                add(name)
-                list.forEach { (_, appName) -> add("$name · ${appName.firstOrNull()?.uppercaseChar() ?: ""}") }
-                add(name)
-            }
-        }
-    }
     Box(Modifier.fillMaxSize()) {
     LazyColumn(
         state = listState,
@@ -245,12 +223,10 @@ fun AppsScreen(controller: MonitorController, preferences: AppPreferences, label
             }
         }
         // One card per group, each a few hundred rows at most; rows are items so long lists stay light.
-        sections.forEach { (group, list) ->
-            if (group != null) {
-                item(key = "title-$group") {
-                    Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        GroupTitle(stringResource(group.label) + " · " + formatCount(list.size.toLong()))
-                    }
+        groups.forEach { (group, list) ->
+            item(key = "title-$group") {
+                Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    GroupTitle(stringResource(group.label) + " · " + formatCount(list.size.toLong()))
                 }
             }
             list.forEachIndexed { index, (app, name) ->
@@ -264,13 +240,17 @@ fun AppsScreen(controller: MonitorController, preferences: AppPreferences, label
                     }
                 }
             }
-            if (group != null) item(key = "gap-$group") { Spacer(Modifier.height(16.dp)) }
+            item(key = "gap-$group") { Spacer(Modifier.height(16.dp)) }
         }
     }
     FastScroller(listState, modifier = Modifier.align(Alignment.TopEnd)
         .padding(top = top + PageTopGap, bottom = 16.dp + LocalTabBarInset.current)) { i ->
-        if (sort == AppSort.NAME) itemLabels.getOrNull(i)
-        else chronological.getOrNull(i - header)?.let { (app, name) -> chosen.timeOf(app)?.let { shortDate(it) } ?: name }
+        val section = titleIndex.entries.lastOrNull { it.value <= i } ?: return@FastScroller null
+        val group = stringResource(section.key.label)
+        val detail = groups.getValue(section.key).getOrNull(i - section.value - 1)?.let { (app, name) ->
+            if (sort == AppSort.NAME) name.firstOrNull()?.uppercase() else chosen.timeOf(app)?.let { shortDate(it) }
+        }
+        if (detail == null) group else "$group · $detail"
     }
     }
     }
