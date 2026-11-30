@@ -37,7 +37,9 @@
     <string name="unpair_title">取消配对？</string>
     <string name="unpair_text">之后再启动监测服务需要重新输入配对码。本机已有的记录会保留。</string>
     <string name="state_persistent">系统常驻运行</string>
-    <string name="view_network">联网活动</string>
+    <string name="view_network">联网</string>
+    <string name="view_network_summary">应用汇总</string>
+    <string name="view_network_details">连接明细</string>
     <string name="connected_to">连接 %1$s</string>
     <string name="section_environment">环境</string>
     <string name="section_monitoring">监测</string>
@@ -160,7 +162,7 @@
     <string name="attention_rule_frequent_denied">同一个应用在任意连续 60 分钟内多次被系统拒绝访问同一类数据，次数达到同样的阈值。</string>
     <string name="kind_system_app">系统应用</string>
     <string name="badge_frequent_denied">%1$s 被系统拒绝 %2$s 次</string>
-    <string name="view_by_type">按类型</string>
+    <string name="view_categories">分类</string>
     <string name="rank_show_all">显示全部 %1$s 个应用</string>
     <string name="rank_routine">系统例行工作 %1$s 个</string>
     <string name="rank_routine_show">展开</string>
@@ -718,7 +720,6 @@
     <string name="connected_to_many">连接 %1$s 等 %2$s 个目的地</string>
     <string name="key_destinations">目的地数</string>
     <string name="domain_lookup_only">只查询了域名，没看到连接</string>
-    <string name="view_by_app">按应用</string>
     <string name="filter_all">全部</string>
     <string name="filter_background">后台</string>
     <string name="about_website">官网</string>

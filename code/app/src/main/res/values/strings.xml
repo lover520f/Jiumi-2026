@@ -38,6 +38,8 @@
     <string name="unpair_text">Starting the monitor again will need a new pairing code. The record on this phone is kept.</string>
     <string name="state_persistent">Always running as part of the system</string>
     <string name="view_network">Network</string>
+    <string name="view_network_summary">App summaries</string>
+    <string name="view_network_details">Connection details</string>
     <string name="connected_to">Connected to %1$s</string>
     <string name="section_environment">Environment</string>
     <string name="section_monitoring">Monitoring</string>
@@ -161,7 +163,7 @@
     <string name="attention_rule_frequent_denied">Android recorded repeated refusals for one kind of data from the same app within any 60 minutes. The same thresholds apply.</string>
     <string name="kind_system_app">System apps</string>
     <string name="badge_frequent_denied">%1$s refused by Android ×%2$s</string>
-    <string name="view_by_type">By type</string>
+    <string name="view_categories">Categories</string>
     <string name="rank_show_all">Show all %1$s apps</string>
     <string name="rank_routine">Routine system work (%1$s)</string>
     <string name="rank_routine_show">Show</string>
@@ -727,7 +729,6 @@
     <string name="connected_to_many">Connected to %1$s and others, %2$s in all</string>
     <string name="key_destinations">Destinations</string>
     <string name="domain_lookup_only">Looked up, no connection seen</string>
-    <string name="view_by_app">By app</string>
     <string name="filter_all">All</string>
     <string name="filter_background">Background</string>
     <string name="about_website">Website</string>

@@ -347,7 +347,7 @@ internal fun HomeScreen(
             HomeView.NETWORK -> {
                 item(key = "network-view") {
                     FilterChips(
-                        listOf(stringResource(R.string.view_by_app), stringResource(R.string.view_timeline)),
+                        listOf(stringResource(R.string.view_network_summary), stringResource(R.string.view_network_details)),
                         selected = if (networkByApp) 0 else 1,
                         modifier = Modifier.padding(top = 4.dp)
                     ) { networkByApp = it == 0 }
@@ -389,13 +389,15 @@ internal fun HomeScreen(
 private val RANGE_GAP = 8.dp
 
 private enum class HomeView(val label: Int) {
-    TIMELINE(R.string.view_timeline), APPS(R.string.view_by_app), TYPES(R.string.view_by_type), NETWORK(R.string.view_network)
+    TIMELINE(R.string.view_timeline),
+    APPS(R.string.tab_apps),
+    NETWORK(R.string.view_network),
+    TYPES(R.string.view_categories)
 }
 
 /**
- * How the timeline narrows down: by circumstance, never by kind. What was done (reads, writes, calls,
- * Bluetooth, the network) is sorted in By type; here it is everything or what happened in the
- * background. What Android refused gave the app nothing, so it is marked on its row, not filtered for.
+ * The timeline shows everything or what happened in the background. Categories groups behavior by kind.
+ * What Android refused gave the app nothing, so it is marked on its row, not filtered for.
  */
 private enum class TimelineFilter(val label: Int) {
     ALL(R.string.filter_all), BACKGROUND(R.string.filter_background);
