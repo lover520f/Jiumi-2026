@@ -42,6 +42,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -64,20 +65,18 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import com.ybblab.jiumi.ui.theme.Ink
 import com.ybblab.jiumi.MonitorController
+import com.ybblab.jiumi.AppPreferences
 import com.ybblab.jiumi.MonitorController.AppState
 import com.ybblab.jiumi.MonitorController.ListedApp
 import com.ybblab.jiumi.R
 import com.ybblab.jiumi.data.AppKey
+import com.ybblab.jiumi.data.AppList
+import com.ybblab.jiumi.data.AppSort
 import com.ybblab.jiumi.data.AppSource
 import com.ybblab.jiumi.data.ManageAction
+import com.ybblab.jiumi.data.appNameOrder
 import com.ybblab.jiumi.ui.icons.JiumiIcons
 import com.ybblab.jiumi.ui.theme.AppShapes
-
-private enum class AppsFilter(val label: Int, val state: AppState?) {
-    ALL(R.string.apps_filter_all, null),
-    DISABLED(R.string.apps_filter_disabled, AppState.DISABLED),
-    DELETED(R.string.state_deleted, AppState.DELETED)
-}
 
 /** Groups in their display order. */
 internal enum class AppGroup(val label: Int, val source: AppSource?, val tint: Color) {
@@ -106,9 +105,11 @@ internal enum class AppGroup(val label: Int, val source: AppSource?, val tint: C
  * to each group.
  */
 @Composable
-fun AppsScreen(controller: MonitorController, labels: AppLabels, onOpenApp: (AppKey) -> Unit, onOpenModule: (String) -> Unit) {
+fun AppsScreen(controller: MonitorController, preferences: AppPreferences, labels: AppLabels,
+               onOpenApp: (AppKey) -> Unit, onOpenModule: (String) -> Unit) {
     val state by controller.state.collectAsStateWithLifecycle()
-    var filter by rememberSaveable { mutableStateOf(AppsFilter.ALL.name) }
+    val sorts by preferences.appSorts.collectAsStateWithLifecycle()
+    var filter by rememberSaveable { mutableStateOf(AppList.ALL.name) }
     var query by rememberSaveable { mutableStateOf("") }
     // Read again after every report, which follows each change made here. The phone's own list comes
     // first and at once (the last one shown, before that); the monitor's, which fills in apps some
@@ -116,14 +117,14 @@ fun AppsScreen(controller: MonitorController, labels: AppLabels, onOpenApp: (App
     val apps by produceState(lastListed, state.ledger, state.running) {
         suspend fun named(list: List<ListedApp>) = withContext(Dispatchers.IO) {
             list.map { it to (it.backup?.label ?: if (it.uid >= 0) labels.label(AppKey(it.uid, it.pkg)) else it.pkg) }
-                .sortedWith(compareBy({ AppGroup.of(it.first).ordinal }, { it.second.lowercase() }))
         }
         value = named(controller.listedApps()).also { lastListed = it }
         if (controller.shellListStale()) {
             value = named(controller.listedApps(fresh = true)).also { lastListed = it }
         }
     }
-    val chosen = AppsFilter.entries.firstOrNull { it.name == filter } ?: AppsFilter.ALL
+    val chosen = AppList.valueOf(filter)
+    val sort = sorts.getValue(chosen)
     val q = query.trim()
     // The total describes the detected inventory, including device-wide APEX modules.
     val packageCount = remember(apps) {
@@ -136,26 +137,44 @@ fun AppsScreen(controller: MonitorController, labels: AppLabels, onOpenApp: (App
     }
     val history by produceState(emptyList<Pair<ListedApp, String>>(), q, chosen) {
         value = emptyList()
-        if (q.isNotEmpty() && chosen == AppsFilter.ALL) {
+        if (q.isNotEmpty() && chosen == AppList.ALL) {
             delay(200)
             value = controller.historicalApps(q).map { it to it.pkg }
         }
     }
-    val groups = remember(apps, history, chosen, q) {
+    val matching = remember(apps, history, chosen, q) {
         val live = apps.orEmpty()
         val known = live.mapNotNull { (app, _) -> app.pkg.takeUnless { app.module } }.toHashSet()
         (live + history.filter { (app, _) -> app.pkg !in known })
             .filter { (app, name) ->
-                (chosen.state == null || app.state == chosen.state) &&
+                chosen.includes(app) &&
                     (q.isEmpty() || name.contains(q, ignoreCase = true) || app.pkg.contains(q, ignoreCase = true))
             }
-            .groupBy { AppGroup.of(it.first) }
+    }
+    val groups = remember(matching, sort) {
+        if (sort == AppSort.NAME) matching.sortedWith(appNameOrder).groupBy { AppGroup.of(it.first) }.toSortedMap()
+        else emptyMap()
+    }
+    val chronological = remember(matching, chosen, sort) {
+        if (sort == AppSort.NAME) emptyList() else matching.sortedWith(chosen.orderByTime(sort))
+    }
+    val sections: Map<AppGroup?, List<Pair<ListedApp, String>>> = remember(groups, chronological, sort) {
+        if (sort == AppSort.NAME) groups.entries.associate { it.key to it.value }
+        else mapOf(null to chronological)
     }
     val listState = rememberLazyListState()
+    val listOrder = "${chosen.name}:${sort.name}"
+    var previousListOrder by rememberSaveable { mutableStateOf(listOrder) }
+    LaunchedEffect(listOrder) {
+        if (previousListOrder != listOrder) {
+            listState.requestScrollToItem(0)
+            previousListOrder = listOrder
+        }
+    }
     val scope = rememberCoroutineScope()
     // Where each group's title sits in the list: after a loading or empty notice if there is one,
     // then for every group before it a title, its rows and a gap.
-    val header = if (apps == null || groups.isEmpty()) 1 else 0
+    val header = if (apps == null || matching.isEmpty()) 1 else 0
     val titleIndex = remember(groups, header) {
         var i = header
         groups.mapValues { (_, list) -> i.also { i += list.size + 2 } }
@@ -174,17 +193,19 @@ fun AppsScreen(controller: MonitorController, labels: AppLabels, onOpenApp: (App
     }, extra = {
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = PageTopGap, bottom = 4.dp)) {
             Segmented(
-                AppsFilter.entries.map { stringResource(it.label) },
+                AppList.entries.map { stringResource(it.label) },
                 selected = chosen.ordinal,
-                onSelect = { filter = AppsFilter.entries[it].name },
+                onSelect = { filter = AppList.entries[it].name },
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(10.dp))
             SearchField(query, onChange = { query = it })
-            Spacer(Modifier.height(6.dp))
-            GroupStats(counts = groups.mapValues { it.value.size }, current = current, onJump = { group ->
-                titleIndex[group]?.let { scope.launch { listState.animateScrollToItem(it) } }
-            })
+            if (sort == AppSort.NAME) {
+                Spacer(Modifier.height(6.dp))
+                GroupStats(counts = groups.mapValues { it.value.size }, current = current, onJump = { group ->
+                    titleIndex[group]?.let { scope.launch { listState.animateScrollToItem(it) } }
+                })
+            }
         }
     }) { top ->
     // What the fast-scroll bubble says for each item of the list: the group, and the initial of the app.
@@ -213,36 +234,44 @@ fun AppsScreen(controller: MonitorController, labels: AppLabels, onOpenApp: (App
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-        } else if (groups.isEmpty()) {
+        } else if (matching.isEmpty()) {
             item(key = "empty") {
                 EmptyCard(stringResource(when {
                     query.isNotBlank() -> R.string.apps_empty_search
-                    chosen == AppsFilter.DISABLED -> R.string.apps_empty_disabled
-                    chosen == AppsFilter.DELETED -> R.string.apps_empty_deleted
+                    chosen == AppList.DISABLED -> R.string.apps_empty_disabled
+                    chosen == AppList.DELETED -> R.string.apps_empty_deleted
                     else -> R.string.apps_empty_search
                 }))
             }
         }
         // One card per group, each a few hundred rows at most; rows are items so long lists stay light.
-        groups.forEach { (group, list) ->
-            item(key = "title-$group") {
-                Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    GroupTitle(stringResource(group.label) + " · " + formatCount(list.size.toLong()))
+        sections.forEach { (group, list) ->
+            if (group != null) {
+                item(key = "title-$group") {
+                    Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        GroupTitle(stringResource(group.label) + " · " + formatCount(list.size.toLong()))
+                    }
                 }
             }
             list.forEachIndexed { index, (app, name) ->
                 item(key = "${if (app.module) "apex" else "app"}-${app.pkg}") {
+                    val timeText = if (sort == AppSort.NAME) null else chosen.timeOf(app)?.let { shortDateTime(it) }
+                        ?: stringResource(R.string.apps_sort_time_unknown)
                     AppListRow(controller, labels, app, name, first = index == 0, last = index == list.lastIndex,
+                        timeText = timeText,
                         onClick = { if (app.module) onOpenModule(app.pkg) else onOpenApp(AppKey(app.uid, app.pkg)) }) {
                         Chevron()
                     }
                 }
             }
-            item(key = "gap-$group") { Spacer(Modifier.height(16.dp)) }
+            if (group != null) item(key = "gap-$group") { Spacer(Modifier.height(16.dp)) }
         }
     }
     FastScroller(listState, modifier = Modifier.align(Alignment.TopEnd)
-        .padding(top = top + PageTopGap, bottom = 16.dp + LocalTabBarInset.current)) { i -> itemLabels.getOrNull(i) }
+        .padding(top = top + PageTopGap, bottom = 16.dp + LocalTabBarInset.current)) { i ->
+        if (sort == AppSort.NAME) itemLabels.getOrNull(i)
+        else chronological.getOrNull(i - header)?.let { (app, name) -> chosen.timeOf(app)?.let { shortDate(it) } ?: name }
+    }
     }
     }
 }
@@ -399,6 +428,7 @@ internal fun AppListRow(
     name: String,
     first: Boolean,
     last: Boolean,
+    timeText: String? = null,
     onClick: (() -> Unit)? = null,
     trailing: @Composable RowScope.() -> Unit
 ) {
@@ -413,6 +443,7 @@ internal fun AppListRow(
             title = name,
             subtitle = listOfNotNull(
                 stateText(app),
+                timeText,
                 app.backup?.let { stringResource(R.string.backup_size, formatBytes(it.bytes)) },
                 app.pkg.takeIf { it != name }
             ).joinToString(" · ").ifEmpty { null },
