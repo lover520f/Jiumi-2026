@@ -72,7 +72,8 @@ internal fun SettingsScreen(
     onOpenSection: (SettingsSection) -> Unit,
     onOpenTheme: () -> Unit,
     onOpenLanguage: () -> Unit,
-    onOpenAbout: () -> Unit
+    onOpenAbout: () -> Unit,
+    onOpenNetworkManagement: () -> Unit
 ) {
     val list = androidx.compose.foundation.lazy.rememberLazyListState()
     val scrolled by remember { androidx.compose.runtime.derivedStateOf { list.canScrollBackward } }
@@ -98,6 +99,9 @@ internal fun SettingsScreen(
             item {
                 Card {
                     SettingsSectionRow(SettingsSection.MANAGEMENT, onOpenSection)
+                    InsetDivider()
+                    ListRow(stringResource(R.string.network_management_title), leading = { IconTile(JiumiIcons.Network) },
+                        onClick = onOpenNetworkManagement) { Chevron() }
                     InsetDivider()
                     SettingsSectionRow(SettingsSection.ADVANCED, onOpenSection)
                 }
@@ -148,7 +152,6 @@ internal fun SettingsSectionScreen(
     onOpenPairing: () -> Unit,
     onOpenNetwork: () -> Unit,
     onOpenMonitoringExclusions: () -> Unit,
-    onOpenNetworkManagement: () -> Unit,
     onHideFromRecentsChange: (Boolean) -> Unit,
     onOpenMonitor: () -> Unit
 ) {
@@ -354,9 +357,6 @@ internal fun SettingsSectionScreen(
                                 TrailingValue(stringResource(if (state.manageAsRoot) R.string.manage_identity_root else R.string.manage_identity_shell))
                             }
                             InsetDivider()
-                            ListRow(stringResource(R.string.network_management_title), leading = { IconTile(JiumiIcons.Network) },
-                                onClick = onOpenNetworkManagement) { Chevron() }
-                            InsetDivider()
                             ListRow(
                                 stringResource(R.string.settings_auto_refreeze),
                                 subtitle = stringResource(R.string.settings_auto_refreeze_desc),
@@ -468,7 +468,7 @@ fun LanguageScreen(preferences: AppPreferences, onBack: () -> Unit) {
 }
 
 /** Spool limits offered in Settings, in MB; 0 keeps everything until storage runs low. */
-val SPOOL_CHOICES = listOf(256, 1024, 2048, 0)
+val SPOOL_CHOICES = listOf(256, 512, 1024, 2048, 0)
 
 @Composable
 fun spoolLabel(mb: Int): String = when {

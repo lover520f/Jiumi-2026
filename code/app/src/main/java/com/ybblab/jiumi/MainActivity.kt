@@ -19,6 +19,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import com.ybblab.jiumi.adb.AirModePairingManager.PairingInput
@@ -113,6 +114,7 @@ class MainActivity : AppCompatActivity() {
                 var tab by rememberSaveable { mutableStateOf(Tab.MONITOR) }
                 // Each page keeps its own state (scroll, chosen view, filters) while pages above it are open.
                 val pages = rememberSaveableStateHolder()
+                var showMonitorService by rememberSaveable { mutableStateOf(false) }
                 val homeTimeline = remember { TimelineSnapshot<LogEntry>() }
                 val groupTimelines = remember { mutableMapOf<String, TimelineSnapshot<LogEntry>>() }
                 val push = { route: String -> stack = stack + route }
@@ -134,6 +136,22 @@ class MainActivity : AppCompatActivity() {
                     push("access:${kind.name}|${key.uid}|${key.pkg.orEmpty()}")
                 }
                 val openLog = { entry: LogEntry -> push("log:${OpenedLogs.put(entry)}") }
+                val monitorContent: @Composable ((() -> Unit)?) -> Unit = { onBack ->
+                    HomeScreen(
+                        controller = controller,
+                        labels = labels,
+                        timelineSnapshot = homeTimeline,
+                        onOpenGroup = { push("group:$it") },
+                        onOpenAttention = { push("attention:$it") },
+                        onOpenLog = openLog,
+                        onOpenApp = openApp,
+                        onOpenPairing = { push("pairing") },
+                        onOpenNetwork = { push("network-adb") },
+                        onBack = onBack,
+                        showService = showMonitorService,
+                        onServiceShown = { showMonitorService = false }
+                    )
+                }
                 val top = stack.lastOrNull()
                 val setupDone by preferences.setupDone.collectAsStateWithLifecycle()
                 val route by requestedRoute.collectAsStateWithLifecycle()
@@ -143,6 +161,7 @@ class MainActivity : AppCompatActivity() {
                     if (top == "pairing-code") controller.cancelInAppPairing()
                     (1..stack.size).forEach(::removePage)
                     tab = Tab.MONITOR
+                    showMonitorService = r == MonitorNotice.ROUTE_MONITOR
                     stack = if (r == MonitorNotice.ROUTE_MONITOR) emptyList() else listOf(r)
                     requestedRoute.value = null
                 }
@@ -175,17 +194,7 @@ class MainActivity : AppCompatActivity() {
                     top == null -> TabScaffold(tab, onSelect = { tab = it }) { selected ->
                         // Each tab keeps its own scroll and choices while another is shown.
                         pages.SaveableStateProvider("tab|${selected.name}") { when (selected) {
-                            Tab.MONITOR -> HomeScreen(
-                                controller = controller,
-                                labels = labels,
-                                timelineSnapshot = homeTimeline,
-                                onOpenGroup = { push("group:$it") },
-                                onOpenAttention = { push("attention:$it") },
-                                onOpenLog = openLog,
-                                onOpenApp = openApp,
-                                onOpenPairing = { push("pairing") },
-                                onOpenNetwork = { push("network-adb") }
-                            )
+                            Tab.MONITOR -> monitorContent(null)
                             Tab.APPS -> AppsScreen(controller, labels, onOpenApp = openApp,
                                 onOpenModule = { push("apex:$it") })
                             Tab.SETTINGS -> SettingsScreen(
@@ -193,10 +202,12 @@ class MainActivity : AppCompatActivity() {
                                 onOpenSection = { push("settings:${it.name}") },
                                 onOpenTheme = { push("theme") },
                                 onOpenLanguage = { push("language") },
-                                onOpenAbout = { push("about") }
+                                onOpenAbout = { push("about") },
+                                onOpenNetworkManagement = { push("network-management") }
                             )
                         } }
                     }
+                    top == "monitor-service" -> monitorContent(pop)
                     top.startsWith("app:") -> {
                         val (uid, pkg) = top.removePrefix("app:").split('|', limit = 2)
                         val key = AppKey(uid.toInt(), pkg.ifEmpty { null })
@@ -222,7 +233,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     top.startsWith("group:") -> GroupScreen(controller, labels, top.removePrefix("group:"),
                         groupTimelines.getOrPut(pageKey(stack.size)) { TimelineSnapshot() }, onBack = pop,
-                        onOpenLog = openLog, onOpenApp = openApp)
+                        onOpenLog = openLog)
                     top.startsWith("attention:") -> AttentionScreen(controller, labels, top.removePrefix("attention:"), onBack = pop,
                         onOpenApp = { push("app:${it.uid}|${it.pkg.orEmpty()}") })
                     top.startsWith("settings:") -> {
@@ -234,16 +245,11 @@ class MainActivity : AppCompatActivity() {
                             onOpenPairing = { push("pairing") },
                             onOpenNetwork = { push("network-adb") },
                             onOpenMonitoringExclusions = { push("monitoring-exclusions") },
-                            onOpenNetworkManagement = { push("network-management") },
                             onHideFromRecentsChange = { hide ->
                                 preferences.setHideFromRecents(hide)
                                 applyRecentsVisibility()
                             },
-                            onOpenMonitor = {
-                                (1..stack.size).forEach(::removePage)
-                                stack = listOf()
-                                tab = Tab.MONITOR
-                            }
+                            onOpenMonitor = { push("monitor-service") }
                         )
                     }
                     top == "network-adb" -> NetworkAdbScreen(controller, onBack = pop)

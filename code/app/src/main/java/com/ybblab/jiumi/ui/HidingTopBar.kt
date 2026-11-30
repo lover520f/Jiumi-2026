@@ -62,6 +62,7 @@ fun HidingTopBar(
     trailing: (@Composable () -> Unit)? = null,
     extra: (@Composable ColumnScope.() -> Unit)? = null,
     pinned: Boolean = false,
+    leading: (@Composable () -> Unit)? = null,
     content: @Composable (top: Dp) -> Unit
 ) {
     val density = LocalDensity.current
@@ -103,6 +104,7 @@ fun HidingTopBar(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                leading?.invoke()
                 Text(title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge,
                     color = MaterialTheme.colorScheme.onBackground)
                 trailing?.invoke()

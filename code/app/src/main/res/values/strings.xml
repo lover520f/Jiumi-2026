@@ -37,7 +37,7 @@
     <string name="unpair_title">Unpair?</string>
     <string name="unpair_text">Starting the monitor again will need a new pairing code. The record on this phone is kept.</string>
     <string name="state_persistent">Always running as part of the system</string>
-    <string name="section_network">Connect to the network</string>
+    <string name="view_network">Network</string>
     <string name="connected_to">Connected to %1$s</string>
     <string name="section_environment">Environment</string>
     <string name="section_monitoring">Monitoring</string>
@@ -51,12 +51,12 @@
     <string name="settings_management">App management</string>
     <string name="settings_notifications_summary">Ongoing notification, summary and alerts</string>
     <string name="settings_domain_recording">Domain recording</string>
-    <string name="settings_connection">Connection</string>
+    <string name="settings_connection">Connection and authorization</string>
     <string name="settings_connection_summary">Wireless debugging, network debugging, Shizuku and root</string>
     <string name="settings_adb_options">Backup connection</string>
     <string name="settings_records">Logs</string>
     <string name="settings_records_summary">Monitoring history, export and buffer limit</string>
-    <string name="settings_management_summary">Network access, disabling and uninstalling apps</string>
+    <string name="settings_management_summary">Disable, restore and uninstall apps</string>
     <string name="settings_about_summary">Version, updates and open-source licenses</string>
     <string name="section_appearance">Appearance</string>
     <string name="settings_theme">Theme</string>
@@ -203,7 +203,7 @@
     <string name="duration_days_hours">%1$dd %2$dh</string>
     <string name="duration_hours_minutes">%1$dh %2$dm</string>
     <string name="duration_minutes">%1$d min</string>
-    <string name="spool_note">Kept on the phone until the app reads it; the oldest records go first when the limit is reached.</string>
+    <string name="spool_note">Pending records use phone storage. The oldest buffered records are dropped when the limit is reached or free space falls below 512 MB, even with no fixed limit.</string>
     <plurals name="interruptions">
         <item quantity="one">%1$s interruption</item>
         <item quantity="other">%1$s interruptions</item>
@@ -267,7 +267,7 @@
     <string name="settings_notice_persistent">Persistent notification</string>
     <string name="settings_notice_summary">Show summary</string>
     <string name="settings_notice_alerts">Attention alerts</string>
-    <string name="settings_notice_desc">While monitoring, the notification shows how long it has run and a button to stop. The summary adds this session\'s accesses and how many were in the background; alerts tell you when an app is newly raised for attention, once per app and item in each session. Both keep the record up to date about once a minute while the screen is on, which uses a little more battery. The lock screen shows no app names.</string>
+    <string name="settings_notice_desc">While monitoring, the notification shows how long it has run. Tap it to open the Monitor screen. The summary adds this session\'s accesses and how many were in the background; alerts tell you when an app is newly raised for attention, once per app and item in each session. Both keep the record up to date about once a minute while the screen is on, which uses a little more battery. The lock screen shows no app names.</string>
     <string name="settings_notice_off_desc">Monitoring goes on without the notification; its status shows only in Jiumi.</string>
     <string name="settings_notice_blocked">Notifications from Jiumi are turned off. Tap to open the system settings.</string>
     <string name="catd_location_precise">Gets your location through the precise location permission, down to a few metres: which building or shop you are in.</string>
@@ -828,8 +828,8 @@
     <string name="appop_write_settings">Change system settings</string>
     <string name="appop_all_files">Access all files</string>
     <string name="appop_usage_stats">Read app usage</string>
-    <string name="access_network_note">Uses Android’s firewall on Android 14 and later. Restarting the phone clears the rule. Settings → App management → App network list can restore it.</string>
-    <string name="network_management_title">App network list</string>
+    <string name="access_network_note">Uses Android’s firewall on Android 14 and later. Restarting the phone clears the rule. Settings → Network restrictions can restore it.</string>
+    <string name="network_management_title">Network restrictions</string>
     <string name="network_management_restore">Restore restrictions after restart</string>
     <string name="network_management_restore_desc">With this switch on, Jiumi restores network restrictions for the listed apps after a phone restart once the monitor connects.</string>
     <string name="network_management_empty">Turn off “Allow network access” on an app’s Network access page to add it here automatically.</string>
@@ -910,5 +910,5 @@
     <string name="attention_slot_apps">%1$d apps</string>
     <!-- The total, then the part in the background: one short line. -->
     <string name="notification_summary">%1$s total · %2$s bg</string>
-    <string name="notification_started">Started %1$s</string>
+    <string name="notification_started">Started at %1$s</string>
 </resources>
