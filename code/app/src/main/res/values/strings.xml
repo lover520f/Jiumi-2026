@@ -269,7 +269,7 @@
     <string name="settings_notice_persistent">Persistent notification</string>
     <string name="settings_notice_summary">Show summary</string>
     <string name="settings_notice_alerts">Attention alerts</string>
-    <string name="settings_notice_desc">While monitoring, the notification shows how long it has run. Tap it to open the Monitor screen. The summary adds this session\'s accesses and how many were in the background; alerts tell you when an app is newly raised for attention, once per app and item in each session. Both keep the record up to date about once a minute while the screen is on, which uses a little more battery. The lock screen shows no app names.</string>
+    <string name="settings_notice_desc">While monitoring, the notification shows how long it has run. Tap it to open the Monitor screen. The summary adds this session\'s accesses and how many were in the background; alerts tell you when an app is newly raised for attention, once per app and item in each session. Both keep the record up to date about once a minute while the screen is on, which uses a little more battery. The lock screen shows no app names. Keeping the persistent notification on helps Jiumi keep running in the background.</string>
     <string name="settings_notice_off_desc">Monitoring goes on without the notification; its status shows only in Jiumi.</string>
     <string name="settings_notice_blocked">Notifications from Jiumi are turned off. Tap to open the system settings.</string>
     <string name="catd_location_precise">Gets your location through the precise location permission, down to a few metres: which building or shop you are in.</string>
@@ -477,11 +477,10 @@
     <string name="settings_advanced_summary">Task visibility and expert mode</string>
     <string name="settings_hide_from_recents">Hide task card</string>
     <string name="settings_hide_from_recents_desc">When enabled, Jiumi is hidden from recent apps.</string>
-    <string name="settings_manage_identity">App execution identity</string>
+    <string name="settings_manage_identity">App management identity</string>
     <string name="manage_identity_root">Root</string>
     <string name="manage_identity_shell">Shell</string>
-    <string name="settings_manage_root_desc">Disabling and enabling apps, and uninstalling and restoring preinstalled apps, run as root. This can change apps that Android restricts for the shell. The shell uninstalls and restores apps you installed.</string>
-    <string name="settings_manage_shell_desc">App management runs as the shell. Android may restrict changes to some system apps. With root or Shizuku started with root, Jiumi uses root to disable and enable apps and to uninstall and restore preinstalled apps.</string>
+    <string name="settings_manage_identity_desc">This affects which system apps you can disable or restore.</string>
     <string name="manage_action_disable">Disable</string>
     <string name="manage_action_enable">Enable</string>
     <string name="manage_action_unsuspend">Lift suspension</string>
@@ -921,4 +920,16 @@
     <!-- The total, then the part in the background: one short line. -->
     <string name="notification_summary">%1$s total · %2$s bg</string>
     <string name="notification_started">Started at %1$s</string>
+
+    <string name="session_view_report">View session</string>
+    <string name="section_observed_calls">Call records</string>
+    <string name="observed_calls_scope">System interfaces and selected content providers observed in this period. Call outcomes are unknown.</string>
+    <string name="observed_calls_empty">No calls from this app were captured in this period.</string>
+    <string name="observed_call_target">%1$s · %2$s</string>
+    <string name="observed_call_summary">%1$s · Last seen %2$s</string>
+    <string name="observed_calls_hide">Collapse</string>
+    <plurals name="observed_call_count">
+        <item quantity="one">%1$s call</item>
+        <item quantity="other">%1$s calls</item>
+    </plurals>
 </resources>

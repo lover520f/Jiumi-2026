@@ -1402,11 +1402,6 @@ class MonitorController(
         store.sessions().mapIndexed { i, s -> SessionView(s, coverage(s, now), now, latest = i == 0) }
     }
 
-    fun selectSession(id: Long) {
-        local.update { it.copy(range = Range.SESSION, selected = id) }
-        refresh()
-    }
-
     /** Pulls what the monitor recorded (when it runs) and rebuilds the report from the store. */
     fun refresh() {
         scope.launch(Dispatchers.IO) {
@@ -1516,15 +1511,20 @@ class MonitorController(
         }.onFailure { android.util.Log.w(TAG, "probe configuration failed", it) }
     }
 
-    fun setRange(range: Range) {
-        local.update { it.copy(range = range, selected = if (range == Range.SESSION) it.selected else null) }
-        refresh()
+    fun setRange(range: Range, sessionId: Long? = null) {
+        val previous = local.getAndUpdate { it.copy(range = range, selected = sessionId) }
+        if (previous.range != range || previous.selected != sessionId) refresh()
     }
 
     suspend fun detail(key: AppKey): AppDetail = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         val (from, to) = window(chosenSession(now), now)
         builder.detail(key, from, to)
+    }
+
+    suspend fun observedCalls(key: AppKey): List<com.ybblab.jiumi.data.TimelineItem.CallItem> = withContext(Dispatchers.IO) {
+        val (from, to) = state.value.window
+        builder.observedCalls(key, from, to)
     }
 
     /** The picked session, or else the latest; null before the first session. */

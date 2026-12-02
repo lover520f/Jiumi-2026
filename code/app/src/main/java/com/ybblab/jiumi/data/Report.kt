@@ -367,6 +367,16 @@ class ReportBuilder(
             attentionRules?.routineKinds.orEmpty(), systemSlots)
     }
 
+    /** What the probe captured, before permission records and matching calls are counted together. */
+    fun observedCalls(key: AppKey, from: Long, to: Long): List<TimelineItem.CallItem> {
+        if (key.pkg == null || key.uid < 0 || key.uid == excludedUid) return emptyList()
+        return store.calls(from, to, key.uid).asReversed().mapNotNull { call ->
+            if (callKey(call) != key) return@mapNotNull null
+            val category = rules.categoryOfCall(call.iface, call.method) ?: return@mapNotNull null
+            TimelineItem.CallItem(call, category)
+        }
+    }
+
     fun detail(key: AppKey, from: Long, to: Long): AppDetail {
         val data = classify(store.accesses(from, to, key.uid, rules.activeOnlyOps), store.calls(from, to, key.uid))
         val ownsUidTraffic = key.uid != excludedUid && ownerOf(key.uid, null) == key.pkg

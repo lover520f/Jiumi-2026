@@ -89,7 +89,8 @@ fun AppDetailScreen(
     onBack: () -> Unit,
     onOpenLog: (LogEntry) -> Unit,
     onOpenAppManagement: () -> Unit,
-    onOpenAccess: (AccessKind) -> Unit
+    onOpenAccess: (AccessKind) -> Unit,
+    onOpenCalls: () -> Unit
 ) {
     val state by controller.state.collectAsStateWithLifecycle()
     // Reload when the range changes or a sync rebuilt the report.
@@ -319,6 +320,14 @@ fun AppDetailScreen(
                     shared.joinToString(stringResource(R.string.list_separator))),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
+            }
+        }
+
+        if (key.pkg != null && key.uid >= 0) item(key = "observed-calls") {
+            Column(Modifier.padding(top = 24.dp)) {
+                Card {
+                    ListRow(stringResource(R.string.section_observed_calls), onClick = onOpenCalls) { Chevron() }
+                }
             }
         }
 
