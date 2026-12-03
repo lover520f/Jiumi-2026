@@ -18,7 +18,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
-import com.ybblab.jiumi.data.AppKind
 import com.ybblab.jiumi.data.Attention
 import com.ybblab.jiumi.data.AttentionRules
 import androidx.compose.foundation.clickable
@@ -883,16 +882,6 @@ fun Badges(content: @Composable () -> Unit) {
         content()
     }
 }
-
-@Composable
-fun kindName(kind: AppKind): String = stringResource(
-    when (kind) {
-        AppKind.THIRD_PARTY -> R.string.kind_third_party
-        AppKind.PREINSTALLED -> R.string.kind_preinstalled
-        AppKind.SYSTEM_APP -> R.string.kind_system_app
-        AppKind.SYSTEM -> R.string.kind_system
-    }
-)
 
 @Composable
 fun attentionName(id: String): String = stringResource(attentionNameRes(id))

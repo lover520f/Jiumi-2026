@@ -96,7 +96,6 @@ fun AppDetailScreen(
     val detail by produceState<AppDetail?>(null, key, state.range, state.ledger) {
         value = controller.detail(key)
     }
-    val summary = state.ledger?.apps?.firstOrNull { it.key == key }
     var managedLoaded by remember(key) { mutableStateOf(false) }
     var manageRevision by remember(key.pkg) { mutableStateOf(0) }
     val managed by produceState<MonitorController.Managed?>(null, key.pkg, state.ledger, manageRevision,
@@ -212,7 +211,7 @@ fun AppDetailScreen(
                         color = if (badge != null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onBackground,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
                     val pkg = key.pkg
-                    Text(listOfNotNull(summary?.let { kindName(it.kind) }, pkg ?: "UID ${key.uid}").joinToString(" · "),
+                    Text(pkg ?: "UID ${key.uid}",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = if (pkg != null) Modifier.copyOnClick(pkg) else Modifier)
