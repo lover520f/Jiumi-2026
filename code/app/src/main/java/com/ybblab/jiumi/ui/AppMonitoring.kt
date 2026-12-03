@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -28,9 +29,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ybblab.jiumi.R
@@ -75,21 +78,15 @@ internal fun AppCategories(detail: AppDetail, wakeups: Wakeups?, onOpenTimeline:
                     id == "microphone" -> JiumiIcons.Microphone
                     else -> groupIcon(detail.groupOf[id]?.let(detail.groupIcons::get).orEmpty())
                 }
-                ListRow(categoryTitle(id, systemCount), subtitle = subtitle,
-                    leading = { IconTile(icon) }, onClick = { selection = id }) {
-                    val count = if (total == 0L) stringResource(R.string.app_monitor_refused_count, formatCount(refused))
-                        else monitorCount(total)
-                    TrailingValue(count)
-                    Chevron()
-                }
+                val count = if (total == 0L) stringResource(R.string.app_monitor_refused_count, formatCount(refused))
+                    else monitorCount(total)
+                AppCategoryRow(categoryTitle(id, systemCount), subtitle, icon, count) { selection = id }
             }
             if (wakeups != null) {
                 if (categories.isNotEmpty()) InsetDivider()
-                ListRow(stringResource(R.string.section_wakeups),
-                    subtitle = stringResource(R.string.app_monitor_wakeups_scope),
-                    leading = { IconTile(JiumiIcons.Alarm) }, onClick = { selection = DEVICE_WAKEUPS }) {
-                    TrailingValue(monitorCount(wakeups.total))
-                    Chevron()
+                AppCategoryRow(stringResource(R.string.section_wakeups),
+                    stringResource(R.string.app_monitor_wakeups_scope), JiumiIcons.Alarm, monitorCount(wakeups.total)) {
+                    selection = DEVICE_WAKEUPS
                 }
             }
         }
@@ -140,6 +137,19 @@ internal fun AppCategories(detail: AppDetail, wakeups: Wakeups?, onOpenTimeline:
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun AppCategoryRow(title: String, subtitle: String?, icon: ImageVector, count: String, onClick: () -> Unit) {
+    // A title alone gets the same row height as a title with a short subtitle.
+    ListRow(title, subtitle = subtitle, leading = { IconTile(icon) }, onClick = onClick, minHeight = 58.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(count, modifier = Modifier.widthIn(max = 112.dp).padding(start = 8.dp),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.End)
+            Chevron()
         }
     }
 }
