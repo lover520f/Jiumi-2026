@@ -440,6 +440,10 @@
     <string name="badge_system_background">权限使用记录：在后台 %1$s 次</string>
     <string name="badge_system_total">权限使用记录：%1$s 次</string>
     <string name="vendor_op">厂商私有权限 %1$s（含义未公开）</string>
+    <string name="app_monitor_android">Android 统计</string>
+    <string name="app_monitor_background_count">后台 %1$s 次</string>
+    <string name="app_monitor_refused_count">拒绝 %1$s 次</string>
+    <string name="app_monitor_total">总计</string>
     <string name="app_monitor_observed">揪咪记录</string>
     <string name="app_monitor_system_counts">Android 记录的权限次数</string>
     <string name="app_monitor_foreground">前台</string>

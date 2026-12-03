@@ -116,8 +116,6 @@ fun AppDetailScreen(
     var view by rememberSaveable(key) { mutableStateOf(AppMonitorView.TIMELINE) }
     var timelineFilter by rememberSaveable(key) { mutableStateOf(TimelineFilter.ALL) }
     var category by rememberSaveable(key) { mutableStateOf<String?>(null) }
-    var expandedCategory by rememberSaveable(key) { mutableStateOf<String?>(null) }
-    var wakeExpanded by rememberSaveable(key) { mutableStateOf(false) }
     var allDestinations by rememberSaveable(key) { mutableStateOf(false) }
     val list = rememberLazyListState()
     var restoringScroll by remember { mutableStateOf(list.firstVisibleItemIndex > 0) }
@@ -320,9 +318,7 @@ fun AppDetailScreen(
             }
             AppMonitorView.CATEGORIES -> detail?.let {
                 item(key = "app-categories") {
-                    AppCategories(it, wakeups?.takeIf { it.total > 0 }, expandedCategory, wakeExpanded,
-                        onToggleCategory = { id -> expandedCategory = id.takeUnless { it == expandedCategory } },
-                        onToggleWake = { wakeExpanded = !wakeExpanded },
+                    AppCategories(it, wakeups?.takeIf { it.total > 0 },
                         onOpenTimeline = { id ->
                             holdScrollForSwitch(showTabs = true)
                             category = id

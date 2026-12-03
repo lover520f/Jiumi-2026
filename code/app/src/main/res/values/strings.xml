@@ -445,6 +445,10 @@
     <string name="badge_system_background">Permission usage record: in the background ×%1$s</string>
     <string name="badge_system_total">Permission usage record: ×%1$s</string>
     <string name="vendor_op">Maker\'s own permission %1$s (meaning not published)</string>
+    <string name="app_monitor_android">Android counts</string>
+    <string name="app_monitor_background_count">Background ×%1$s</string>
+    <string name="app_monitor_refused_count">Refused ×%1$s</string>
+    <string name="app_monitor_total">Total</string>
     <string name="app_monitor_observed">Recorded by Jiumi</string>
     <string name="app_monitor_system_counts">Permission counts from Android</string>
     <string name="app_monitor_foreground">Foreground</string>
