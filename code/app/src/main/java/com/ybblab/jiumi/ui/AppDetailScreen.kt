@@ -3,7 +3,10 @@
 
 package com.ybblab.jiumi.ui
 
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -36,11 +39,11 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ybblab.jiumi.MonitorController
@@ -55,7 +58,6 @@ import com.ybblab.jiumi.data.Management
 import com.ybblab.jiumi.data.AppSource
 import com.ybblab.jiumi.data.Risk
 import com.ybblab.jiumi.data.ManageAction
-import com.ybblab.jiumi.data.Report
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.runtime.rememberCoroutineScope
@@ -67,20 +69,18 @@ import com.ybblab.jiumi.MonitorController.Range
 import com.ybblab.jiumi.R
 import com.ybblab.jiumi.data.AppDetail
 import com.ybblab.jiumi.data.AppKey
-import com.ybblab.jiumi.data.AppKind
-import com.ybblab.jiumi.data.Destination
 import com.ybblab.jiumi.data.LogEntry
-import com.ybblab.jiumi.data.Segments
-import com.ybblab.jiumi.data.TimelineItem
 import com.ybblab.jiumi.ui.icons.JiumiIcons
 import com.ybblab.jiumi.ui.theme.AppIconSize
 import com.ybblab.jiumi.ui.theme.StatusWarning
 import java.util.TimeZone
 
-/**
- * One app's report over the chosen range, after the App Privacy Report: a chart of how often, what it
- * did with each kind of data, the addresses it talked to, then its behaviors on a time axis.
- */
+private enum class AppMonitorView(val label: Int) {
+    TIMELINE(R.string.section_timeline),
+    NETWORK(R.string.view_network),
+    CATEGORIES(R.string.view_categories)
+}
+
 @Composable
 fun AppDetailScreen(
     controller: MonitorController,
@@ -89,8 +89,7 @@ fun AppDetailScreen(
     onBack: () -> Unit,
     onOpenLog: (LogEntry) -> Unit,
     onOpenAppManagement: () -> Unit,
-    onOpenAccess: (AccessKind) -> Unit,
-    onOpenCalls: () -> Unit
+    onOpenAccess: (AccessKind) -> Unit
 ) {
     val state by controller.state.collectAsStateWithLifecycle()
     // Reload when the range changes or a sync rebuilt the report.
@@ -114,7 +113,11 @@ fun AppDetailScreen(
     val name = managed?.backup?.takeIf { managed?.facts == null }?.label
         ?: key.pkg?.takeIf { key.uid < 0 } ?: labels.label(key)
     val routine = detail?.routine ?: false
+    var view by rememberSaveable(key) { mutableStateOf(AppMonitorView.TIMELINE) }
+    var timelineFilter by rememberSaveable(key) { mutableStateOf(TimelineFilter.ALL) }
     var category by rememberSaveable(key) { mutableStateOf<String?>(null) }
+    var expandedCategory by rememberSaveable(key) { mutableStateOf<String?>(null) }
+    var wakeExpanded by rememberSaveable(key) { mutableStateOf(false) }
     var allDestinations by rememberSaveable(key) { mutableStateOf(false) }
     val list = rememberLazyListState()
     var restoringScroll by remember { mutableStateOf(list.firstVisibleItemIndex > 0) }
@@ -132,17 +135,48 @@ fun AppDetailScreen(
     val live = state.running && (state.shownRange != Range.SESSION || state.sessionOpen)
     var picked by remember(key, state.shownRange, category, state.window.first, activity?.buckets?.stepMs) { mutableStateOf<Int?>(null) }
 
-    val toggled = rememberToggledDays(key, state.range, category)
-    val selectedCategory = category
-    val timeline = detail?.let { current ->
-        rememberTimeline(controller, current.timelineSource, Triple(key, state.shownRange, selectedCategory), list) {
-            selectedCategory == null || categoryOf(it) == selectedCategory
+    val timelineQuery = Triple(state.shownRange, category, timelineFilter)
+    val toggled = rememberToggledDays(key, timelineQuery)
+    val timeline = detail?.takeIf { view == AppMonitorView.TIMELINE }?.let { current ->
+        rememberTimeline(controller, current.timelineSource, timelineQuery, list) {
+            (category == null || categoryOf(it) == category) && timelineFilter.matches(it)
         }
     }
     val days = rememberTimelineDays(timeline?.days.orEmpty(), toggled.value)
 
-    // Measuring an incomplete list can clamp the saved scroll position before its rows return.
-    if (restoringScroll && (timeline == null || !managedLoaded || !wakeupsLoaded)) return
+    val showAccess = key.pkg != null && key.uid >= 0 && Management.isPackageName(key.pkg) &&
+        managed?.refusal?.reason != Refusal.Reason.SELF &&
+        managed?.facts?.let { it.installed && it.hasCode == true } == true
+    val chart = activity.takeIf { detail?.summaries?.isNotEmpty() == true }
+    val tabsIndex = 3 + listOf(managed != null, showAccess, chart != null).count { it }
+    val density = LocalDensity.current
+    var switchSpacing by rememberSaveable(state.shownRange) { mutableIntStateOf(0) }
+    var settlingSwitch by remember { mutableStateOf(false) }
+
+    fun holdScrollForSwitch(showTabs: Boolean = false) {
+        // A shorter result must still be tall enough to keep the selector at its current position.
+        val index = list.firstVisibleItemIndex
+        if (showTabs && index > tabsIndex) list.requestScrollToItem(tabsIndex)
+        else list.requestScrollToItem(index, list.firstVisibleItemScrollOffset)
+        switchSpacing = list.layoutInfo.viewportSize.height
+        settlingSwitch = true
+    }
+
+    LaunchedEffect(view, timeline, timelineQuery) {
+        if (!settlingSwitch || (view == AppMonitorView.TIMELINE && timeline == null)) return@LaunchedEffect
+        withFrameNanos {}
+        withFrameNanos {}
+        val layout = list.layoutInfo
+        val spacer = layout.visibleItemsInfo.firstOrNull { it.key == "app-switch-space" }
+        val gap = spacer?.let { layout.viewportEndOffset - layout.afterContentPadding - it.offset }
+        switchSpacing = (gap ?: 0).coerceIn(0, switchSpacing)
+        settlingSwitch = false
+    }
+
+    // Avoid clamping a restored offset before its rows return.
+    if (restoringScroll && (detail == null || !managedLoaded ||
+            (view == AppMonitorView.TIMELINE && timeline == null) ||
+            (view == AppMonitorView.CATEGORIES && !wakeupsLoaded))) return
 
     SideEffect { restoringScroll = false }
     Box(Modifier.fillMaxSize()) {
@@ -154,13 +188,13 @@ fun AppDetailScreen(
             .windowInsetsPadding(WindowInsets.safeDrawing),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp)
     ) {
-        item {
+        item(key = "app-back") {
             IconButton(onClick = onBack) {
                 Icon(JiumiIcons.ArrowBack, contentDescription = stringResource(R.string.action_back),
                     tint = MaterialTheme.colorScheme.onBackground)
             }
         }
-        item {
+        item(key = "app-header") {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 4.dp)) {
                 val facts = managed?.facts
                 val fromBackup = facts == null && managed?.backup != null
@@ -205,9 +239,7 @@ fun AppDetailScreen(
                     onChanged = { manageRevision++ }, onDiscarded = onBack, onOpenAppManagement = onOpenAppManagement)
             }
         }
-        if (key.pkg != null && key.uid >= 0 && Management.isPackageName(key.pkg) &&
-            managed?.refusal?.reason != Refusal.Reason.SELF &&
-            managed?.facts?.let { it.installed && it.hasCode == true } == true) {
+        if (showAccess) {
             item(key = "access") {
                 Spacer(Modifier.height(16.dp))
                 Card {
@@ -219,7 +251,7 @@ fun AppDetailScreen(
                 }
             }
         }
-        item {
+        item(key = "app-range") {
             Segmented(
                 Range.entries.map { rangeLabel(it, state.session) },
                 selected = state.range.ordinal,
@@ -228,201 +260,88 @@ fun AppDetailScreen(
             )
         }
 
-        // Behaviors: a curve of how often (of the chosen kind, when one is chosen), then one row per kind.
-        val summaries = detail?.summaries.orEmpty()
-        if (summaries.isNotEmpty()) {
-            item { GroupTitle(stringResource(R.string.section_did), Modifier.padding(top = 24.dp)) }
-            item {
-                Card {
-                    activity?.let {
-                        ActivityCard(it, state.shownRange, live, picked, { picked = it })
-                        InsetDivider(start = 16.dp)
+        chart?.let {
+            item(key = "app-activity") {
+                Column(Modifier.padding(top = 12.dp)) {
+                    Card { ActivityCard(it, state.shownRange, live, picked, { picked = it }) }
+                }
+            }
+        }
+        item(key = "app-views") {
+            ViewTabs(
+                AppMonitorView.entries.map { stringResource(it.label) },
+                selected = view.ordinal,
+                onSelect = {
+                    val next = AppMonitorView.entries[it]
+                    if (next != view) {
+                        holdScrollForSwitch()
+                        view = next
                     }
-                    summaries.forEachIndexed { index, s ->
-                        if (index > 0) InsetDivider(start = 16.dp)
-                        SummaryRow(s, groupIcon(detail?.groupOf?.get(s.category)?.let { detail?.groupIcons?.get(it) }.orEmpty()),
-                            routine, selected = category == s.category) {
-                            category = if (category == s.category) null else s.category
+                },
+                modifier = Modifier.padding(top = 20.dp, bottom = 8.dp)
+            )
+        }
+
+        when (view) {
+            AppMonitorView.TIMELINE -> {
+                item(key = "app-timeline-filter") {
+                    FilterChips(TimelineFilter.entries.map { stringResource(it.label) }, timelineFilter.ordinal,
+                        Modifier.padding(top = 4.dp)) {
+                        val next = TimelineFilter.entries[it]
+                        if (next != timelineFilter) {
+                            holdScrollForSwitch()
+                            timelineFilter = next
                         }
                     }
                 }
-            }
-        }
-
-        // What Android itself counted, per kind of data: also days before monitoring and parts it can't watch.
-        val systemCounts = detail?.systemCounts.orEmpty()
-        if (systemCounts.isNotEmpty()) {
-            item { GroupTitle(stringResource(R.string.section_system_counts), Modifier.padding(top = 24.dp)) }
-            item {
-                Card {
-                    systemCounts.forEachIndexed { index, c ->
-                        if (index > 0) InsetDivider(start = 16.dp)
-                        val counts = if (c.rejected > 0) stringResource(R.string.system_counts_row_refused,
-                            formatCount(c.fg), formatCount(c.bg), formatCount(c.rejected))
-                        else stringResource(R.string.system_counts_row, formatCount(c.fg), formatCount(c.bg))
-                        val title = if (c.vendor) stringResource(R.string.vendor_op, c.category.removePrefix("vendor:"))
-                            else categoryName(c.category)
-                        ListRow(title, subtitle = counts,
-                            subtitleColor = if (c.bg > 0 && !routine) StatusWarning else MaterialTheme.colorScheme.onSurfaceVariant,
-                            leading = { IconTile(if (c.vendor) JiumiIcons.Info
-                                else groupIcon(detail?.groupOf?.get(c.category)?.let { detail?.groupIcons?.get(it) }.orEmpty())) })
-                    }
-                }
-            }
-            item {
-                Text(stringResource(R.string.system_counts_note), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
-            }
-        }
-
-        wakeups?.takeIf { it.total > 0 }?.let { wakeupItems(it) }
-
-        // Network activity, one list: where it connected, latest first, each with how often its domain was
-        // looked up; then the domains it only looked up. Apart from what it read.
-        val destinations = detail?.destinations.orEmpty()
-        val lookedUpOnly = detail?.lookedUpOnly.orEmpty()
-        val traffic = detail?.traffic
-        val hasTraffic = traffic != null && traffic.total > 0
-        if (destinations.isNotEmpty() || lookedUpOnly.isNotEmpty() || hasTraffic) {
-            item(key = "network-title") { GroupTitle(stringResource(R.string.section_network_activity), Modifier.padding(top = 24.dp)) }
-            item(key = "network-destinations") {
-                Card {
-                    if (hasTraffic) {
-                        ListRow(stringResource(R.string.net_totals, formatBytes(traffic!!.tx), formatBytes(traffic.rx)),
-                            leading = { IconTile(JiumiIcons.Network) })
-                    }
-                    val total = destinations.size + lookedUpOnly.size
-                    val budget = if (allDestinations) total else DESTINATIONS_SHOWN
-                    val shownDestinations = destinations.take(budget)
-                    val shownLookups = lookedUpOnly.take((budget - shownDestinations.size).coerceAtLeast(0))
-                    shownDestinations.forEachIndexed { index, d ->
-                        if (index > 0 || hasTraffic) InsetDivider(start = 16.dp)
-                        DestinationRow(d) { onOpenLog(LogEntry(key, d.latest)) }
-                    }
-                    shownLookups.forEachIndexed { index, d ->
-                        if (index > 0 || shownDestinations.isNotEmpty() || hasTraffic) InsetDivider(start = 16.dp)
-                        DomainRow(d)
-                    }
-                    if (!allDestinations && total > DESTINATIONS_SHOWN) {
-                        InsetDivider(start = 16.dp)
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)) {
-                            ActionText(stringResource(R.string.show_all_destinations, formatCount(total.toLong()))) {
-                                allDestinations = true
+                category?.let { selected ->
+                    item(key = "app-selected-category") {
+                        Row(Modifier.padding(vertical = 4.dp)) {
+                            ActionText(categoryName(selected) + " ✕") {
+                                holdScrollForSwitch()
+                                category = null
                             }
                         }
                     }
                 }
+                if (timeline?.days?.isEmpty() == true) item {
+                    Column(Modifier.padding(top = 12.dp)) { EmptyCard(stringResource(R.string.timeline_empty)) }
+                }
+                val groupOf = detail?.groupOf.orEmpty()
+                val groupIcons = detail?.groupIcons.orEmpty()
+                timelineItems(days, timeline?.records, "app-timeline", toggled::toggle) { item, first, last ->
+                    LogRow(item, routine, recordIcon(item, groupOf, groupIcons), app = null, first = first, last = last,
+                        onClick = { onOpenLog(LogEntry(key, item)) })
+                }
             }
-            // Network records carry only the uid; say so when several components share it.
-            val shared = detail?.sharedUid.orEmpty()
-            if (shared.isNotEmpty()) item {
-                Text(stringResource(R.string.shared_uid_note, formatCount(shared.size.toLong()), key.uid.toString(),
-                    shared.joinToString(stringResource(R.string.list_separator))),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
+            AppMonitorView.NETWORK -> detail?.let {
+                appNetworkItems(it, key.uid, allDestinations, onShowAll = { allDestinations = true },
+                    onOpenDestination = { destination -> onOpenLog(LogEntry(key, destination.latest)) })
             }
-        }
-
-        if (key.pkg != null && key.uid >= 0) item(key = "observed-calls") {
-            Column(Modifier.padding(top = 24.dp)) {
-                Card {
-                    ListRow(stringResource(R.string.section_observed_calls), onClick = onOpenCalls) { Chevron() }
+            AppMonitorView.CATEGORIES -> detail?.let {
+                item(key = "app-categories") {
+                    AppCategories(it, wakeups?.takeIf { it.total > 0 }, expandedCategory, wakeExpanded,
+                        onToggleCategory = { id -> expandedCategory = id.takeUnless { it == expandedCategory } },
+                        onToggleWake = { wakeExpanded = !wakeExpanded },
+                        onOpenTimeline = { id ->
+                            holdScrollForSwitch(showTabs = true)
+                            category = id
+                            timelineFilter = TimelineFilter.ALL
+                            view = AppMonitorView.TIMELINE
+                        })
                 }
             }
         }
-
-        item {
-            GroupTitle(stringResource(R.string.section_timeline), Modifier.padding(top = 24.dp)) {
-                category?.let { c ->
-                    ActionText(categoryName(c) + " ✕", color = MaterialTheme.colorScheme.onSurface) { category = null }
-                }
-            }
-        }
-        if (detail != null && timeline?.days?.isEmpty() == true) {
-            item { EmptyCard(stringResource(R.string.timeline_empty)) }
-        }
-        val groupOf = detail?.groupOf.orEmpty()
-        val groupIcons = detail?.groupIcons.orEmpty()
-        timelineItems(days, timeline?.records, "app-$category", toggled::toggle) { item, first, last ->
-            LogRow(item, routine, recordIcon(item, groupOf, groupIcons), app = null, first = first, last = last,
-                onClick = { onOpenLog(LogEntry(key, item)) })
+        if (switchSpacing > 0) item(key = "app-switch-space") {
+            Spacer(Modifier.height(with(density) { switchSpacing.toDp() }))
         }
     }
-    TimelineScrubber(list, days, Modifier.align(Alignment.CenterEnd).windowInsetsPadding(WindowInsets.safeDrawing)
-        .padding(vertical = 24.dp))
+    if (view == AppMonitorView.TIMELINE) {
+        TimelineScrubber(list, days, Modifier.align(Alignment.CenterEnd).windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(vertical = 24.dp), trailingItems = if (switchSpacing > 0) 1 else 0)
+    }
     }
 }
-
-/** How often the app's alarms woke the phone since it started, in all and per alarm. */
-private fun androidx.compose.foundation.lazy.LazyListScope.wakeupItems(w: com.ybblab.jiumi.data.Wakeups) {
-    item { GroupTitle(stringResource(R.string.section_wakeups), Modifier.padding(top = 24.dp)) }
-    item {
-        Card {
-            ListRow(stringResource(R.string.wakeups_total, formatCount(w.total)),
-                subtitle = stringResource(R.string.wakeups_since_boot, formatDuration(w.sinceBootMs)),
-                leading = { IconTile(JiumiIcons.Alarm) })
-            w.receivers.forEach { r ->
-                InsetDivider(start = 16.dp)
-                ListRow(r.name, subtitle = stringResource(R.string.wakeup_receiver_row, formatCount(r.wakes),
-                    stringResource(R.string.recent_at, shortTime(r.lastAt))))
-            }
-        }
-    }
-    item {
-        Text(stringResource(R.string.wakeups_note), style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
-    }
-}
-
-/** An address: time first, then where, how often and how much when the platform counts it. */
-@Composable
-private fun DestinationRow(d: Destination, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.Top
-    ) {
-        TimeColumn(d.last)
-        Spacer(Modifier.width(8.dp))
-        Column(Modifier.weight(1f)) {
-            Text(destinationLabel(d.label), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            val parts = buildList {
-                // Counts first; the address and ports are on the record's page.
-                add(pluralStringResource(R.plurals.dest_conversations, d.conversations, formatCount(d.conversations.toLong())))
-                if (d.lookups > 0) add(pluralStringResource(R.plurals.domain_lookups, d.lookups, formatCount(d.lookups.toLong())))
-                d.sent?.takeIf { it > 0 }?.let { add(stringResource(R.string.uploaded, formatBytes(it))) }
-            }
-            Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 2.dp))
-        }
-        Chevron()
-    }
-}
-
-/** A domain the app only looked up, no connection to it seen: when last, how often, whether it was found. */
-@Composable
-private fun DomainRow(d: com.ybblab.jiumi.data.DomainSummary) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.Top) {
-        TimeColumn(d.last)
-        Spacer(Modifier.width(8.dp))
-        Column(Modifier.weight(1f)) {
-            Text(d.domain, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            val parts = buildList {
-                add(stringResource(R.string.domain_lookup_only))
-                add(pluralStringResource(R.plurals.domain_lookups, d.lookups, formatCount(d.lookups.toLong())))
-                if (!d.found) add(stringResource(R.string.domain_not_found))
-            }
-            Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 2.dp))
-        }
-    }
-}
-
-/** Addresses listed before the rest are asked for. */
-private const val DESTINATIONS_SHOWN = 8
 
 /**
  * The app's actions as a row of buttons: disable or enable, delete; restore or discard the backup of

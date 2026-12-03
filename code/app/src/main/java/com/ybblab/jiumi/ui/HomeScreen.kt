@@ -429,7 +429,7 @@ private enum class HomeView(val label: Int) {
  * The timeline shows everything or what happened in the background. Categories groups behavior by kind.
  * What Android refused gave the app nothing, so it is marked on its row, not filtered for.
  */
-private enum class TimelineFilter(val label: Int) {
+internal enum class TimelineFilter(val label: Int) {
     ALL(R.string.filter_all), BACKGROUND(R.string.filter_background);
 
     fun matches(item: TimelineItem): Boolean = when (this) {
@@ -440,7 +440,7 @@ private enum class TimelineFilter(val label: Int) {
 
 /** A row of small choices, one picked: filled when picked, quiet otherwise. */
 @Composable
-private fun FilterChips(options: List<String>, selected: Int, modifier: Modifier = Modifier, onSelect: (Int) -> Unit) {
+internal fun FilterChips(options: List<String>, selected: Int, modifier: Modifier = Modifier, onSelect: (Int) -> Unit) {
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         options.forEachIndexed { i, label ->
             val on = i == selected

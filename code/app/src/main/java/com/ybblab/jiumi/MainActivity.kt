@@ -28,7 +28,6 @@ import com.ybblab.jiumi.data.LogEntry
 import com.ybblab.jiumi.ui.LogDetailScreen
 import com.ybblab.jiumi.ui.OpenedLogs
 import com.ybblab.jiumi.MonitorController.Range
-import com.ybblab.jiumi.ui.AppCallsScreen
 import com.ybblab.jiumi.ui.AppDetailScreen
 import com.ybblab.jiumi.ui.AppLabels
 import com.ybblab.jiumi.ui.AccessKind
@@ -227,17 +226,12 @@ class MainActivity : AppCompatActivity() {
                         val snapshot = remember(top) { TimelineSnapshot<LogEntry>() }
                         monitorContent(historyId, snapshot, pop)
                     }
-                    top.startsWith("calls:") -> {
-                        val (uid, pkg) = top.removePrefix("calls:").split('|', limit = 2)
-                        AppCallsScreen(controller, labels, AppKey(uid.toInt(), pkg), pop, openLog)
-                    }
                     top.startsWith("app:") -> {
                         val (uid, pkg) = top.removePrefix("app:").split('|', limit = 2)
                         val key = AppKey(uid.toInt(), pkg.ifEmpty { null })
                         AppDetailScreen(controller, labels, key, onBack = pop, onOpenLog = openLog,
                             onOpenAppManagement = { push("settings:${SettingsSection.MANAGEMENT.name}") },
-                            onOpenAccess = { kind -> openAccess(key, kind) },
-                            onOpenCalls = { push("calls:${key.uid}|${key.pkg.orEmpty()}") })
+                            onOpenAccess = { kind -> openAccess(key, kind) })
                     }
                     top.startsWith("apex:") ->
                         SystemModuleScreen(controller, labels, top.removePrefix("apex:"), onBack = pop, onOpenApp = openApp)
@@ -298,6 +292,7 @@ class MainActivity : AppCompatActivity() {
                     })
                     top == "theme" -> ThemeScreen(preferences, onBack = pop)
                     top == "language" -> LanguageScreen(preferences, onBack = pop)
+                    else -> LaunchedEffect(top) { pop() }
                 } }
             }
         }

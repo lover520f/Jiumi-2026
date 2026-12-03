@@ -260,7 +260,6 @@
     <string name="sent_unattended_badge">Sent %1$s in the background</string>
     <string name="summary_unattended">Done in the background ×%1$s</string>
     <string name="summary_denied">%1$s refused by Android</string>
-    <string name="section_did">Behaviors</string>
     <string name="notification_monitoring">Monitoring</string>
     <string name="notification_channel_monitoring">Monitoring</string>
     <string name="notification_interrupted_text">Open Jiumi to resume monitoring or end the session.</string>
@@ -439,7 +438,6 @@
     <string name="store_com_android_providers_calendar">calendar database</string>
     <string name="store_com_android_providers_media_module">media library</string>
     <string name="provider_action">%1$s (%2$s)</string>
-    <string name="section_network_activity">Network activity</string>
     <string name="net_totals">Sent %1$s · Received %2$s</string>
     <string name="show_all_destinations">Show all %1$s</string>
     <string name="badge_from_system">Filled in from the permission usage record</string>
@@ -447,15 +445,20 @@
     <string name="badge_system_background">Permission usage record: in the background ×%1$s</string>
     <string name="badge_system_total">Permission usage record: ×%1$s</string>
     <string name="vendor_op">Maker\'s own permission %1$s (meaning not published)</string>
-    <string name="section_system_counts">Counts in the permission usage record</string>
-    <string name="system_counts_row">In front ×%1$s · in the background ×%2$s</string>
-    <string name="system_counts_row_refused">In front ×%1$s · in the background ×%2$s · refused ×%3$s</string>
-    <string name="system_counts_note">These counts come from Android\'s permission usage records and include periods when Jiumi could not observe activity live. Where permission counts may overlap in the same period, Jiumi shows a lower bound. Android keeps totals for each period, and older periods are longer. Background means the app was out of use.</string>
-    <string name="section_wakeups">Waking the phone</string>
-    <string name="wakeups_total">Woke the phone %1$s times</string>
-    <string name="wakeups_since_boot">Since the phone started, %1$s ago</string>
+    <string name="app_monitor_observed">Recorded by Jiumi</string>
+    <string name="app_monitor_system_counts">Permission counts from Android</string>
+    <string name="app_monitor_foreground">Foreground</string>
+    <string name="app_monitor_refused">Refused</string>
+    <string name="app_monitor_counts_note">Includes periods Jiumi could not monitor. Counts that may overlap are shown as a lower bound.</string>
+    <string name="app_monitor_view_timeline">View in timeline</string>
+    <string name="app_monitor_wakeups_scope">Since boot · Scheduled alarms</string>
+    <string name="app_monitor_download">Downloaded</string>
+    <string name="app_monitor_destinations">Connection destinations</string>
+    <string name="app_monitor_dns_only">Domain lookups only</string>
+    <string name="section_wakeups">Device wakeups</string>
+    <string name="wakeups_since_boot">Device started %1$s ago</string>
     <string name="wakeup_receiver_row">%1$s times · %2$s</string>
-    <string name="wakeups_note">Android\'s alarm service counts these since the phone last started: each time one of this app\'s alarms woke the phone from sleep to run it. Alarms that went off while the phone was already awake aren\'t counted.</string>
+    <string name="wakeups_note">Android counts a wakeup when an alarm set by this app brings the device out of sleep.</string>
     <string name="shared_uid_note">%1$s components share this identity (UID %2$s): %3$s. Connections and traffic are known only by identity, so it can\'t be told which of them made them.</string>
     <plurals name="dest_conversations">
         <item quantity="one">%1$s connection</item>
@@ -736,7 +739,6 @@
     <string name="settings_domains_stopped">The VPN isn\'t running; another VPN may have replaced it. Turn this off and on again to restore it.</string>
     <string name="connected_to_many">Connected to %1$s and others, %2$s in all</string>
     <string name="key_destinations">Destinations</string>
-    <string name="domain_lookup_only">Looked up, no connection seen</string>
     <string name="filter_all">All</string>
     <string name="filter_background">Background</string>
     <string name="about_website">Website</string>
@@ -922,14 +924,4 @@
     <string name="notification_started">Started at %1$s</string>
 
     <string name="session_view_report">View session</string>
-    <string name="section_observed_calls">Call records</string>
-    <string name="observed_calls_scope">System interfaces and selected content providers observed in this period. Call outcomes are unknown.</string>
-    <string name="observed_calls_empty">No calls from this app were captured in this period.</string>
-    <string name="observed_call_target">%1$s · %2$s</string>
-    <string name="observed_call_summary">%1$s · Last seen %2$s</string>
-    <string name="observed_calls_hide">Collapse</string>
-    <plurals name="observed_call_count">
-        <item quantity="one">%1$s call</item>
-        <item quantity="other">%1$s calls</item>
-    </plurals>
 </resources>

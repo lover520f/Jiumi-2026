@@ -1522,11 +1522,6 @@ class MonitorController(
         builder.detail(key, from, to)
     }
 
-    suspend fun observedCalls(key: AppKey): List<com.ybblab.jiumi.data.TimelineItem.CallItem> = withContext(Dispatchers.IO) {
-        val (from, to) = state.value.window
-        builder.observedCalls(key, from, to)
-    }
-
     /** The picked session, or else the latest; null before the first session. */
     private fun chosenSession(now: Long, selected: Long? = local.value.selected): SessionView? {
         val all = store.sessions()
