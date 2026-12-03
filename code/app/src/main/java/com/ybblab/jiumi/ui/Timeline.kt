@@ -104,13 +104,13 @@ internal fun ObserveTimelineScroll(controller: MonitorController, state: LazyLis
 internal data class DisplayDay(val data: TimelineDay, val offset: Int, val open: Boolean)
 
 @Composable
-internal fun rememberTimelineDays(days: List<TimelineDay>, toggled: List<Long>): List<DisplayDay> =
-    remember(days, toggled) { displayTimelineDays(days, toggled) }
+internal fun rememberTimelineDays(days: List<TimelineDay>, toggled: List<Long>, latestOnly: Boolean = false): List<DisplayDay> =
+    remember(days, toggled, latestOnly) { displayTimelineDays(days, toggled, latestOnly) }
 
-internal fun displayTimelineDays(days: List<TimelineDay>, toggled: List<Long>): List<DisplayDay> {
+internal fun displayTimelineDays(days: List<TimelineDay>, toggled: List<Long>, latestOnly: Boolean = false): List<DisplayDay> {
     var offset = 0
     return days.mapIndexed { index, day ->
-        val open = (days.size <= OPEN_DAYS || index == 0) != (day.time in toggled)
+        val open = (index == 0 || (!latestOnly && days.size <= OPEN_DAYS)) != (day.time in toggled)
         DisplayDay(day, offset, open).also { offset += 1 + if (open) day.count else 0 }
     }
 }

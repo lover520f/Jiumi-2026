@@ -7,26 +7,16 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -38,104 +28,104 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ybblab.jiumi.R
 import com.ybblab.jiumi.data.AppDetail
-import com.ybblab.jiumi.data.BehaviorSummary
-import com.ybblab.jiumi.data.SystemCount
 import com.ybblab.jiumi.data.Destination
+import com.ybblab.jiumi.data.TimelineItem
 import com.ybblab.jiumi.data.Wakeups
 import com.ybblab.jiumi.ui.icons.JiumiIcons
 
-@Composable
-internal fun AppCategories(detail: AppDetail, wakeups: Wakeups?, onOpenTimeline: (String) -> Unit) {
-    val observed = remember(detail) { detail.summaries.associateBy { it.category } }
-    val system = remember(detail) { detail.systemCounts.associateBy { it.category } }
-    val categories = remember(observed, system) { observed.keys + system.keys }
-    var selection by rememberSaveable { mutableStateOf<String?>(null) }
+internal data class AppCategory(val id: String, val total: Long, val background: Long, val refused: Long,
+    val hasTimedRecords: Boolean, val includesUntimedCounts: Boolean) {
+    @Composable
+    fun title(): String = if (id.startsWith("vendor:")) stringResource(R.string.vendor_op, id.removePrefix("vendor:"))
+        else categoryName(id)
 
+    @Composable
+    fun count(): String = when {
+        total == 0L -> stringResource(R.string.app_monitor_refused_count, formatCount(refused))
+        includesUntimedCounts && hasTimedRecords -> stringResource(R.string.app_monitor_at_least, monitorCount(total))
+        else -> monitorCount(total)
+    }
+}
+
+internal fun AppDetail.monitorCategories(): List<AppCategory> {
+    val observed = summaries.associateBy { it.category }
+    val system = systemCounts.associateBy { it.category }
+    // A standalone request can be counted without a known outcome. Permission usage cannot replace it.
+    val callCategories = items.asSequence().map(::headOf).filterIsInstance<TimelineItem.CallItem>()
+        .map { it.category }.toSet()
+    return (observed.keys + system.keys).map { id ->
+        val timed = observed[id]
+        val untimed = system[id]
+        val recorded = timed?.let { (it.count - it.denied).toLong() } ?: 0L
+        val hasCalls = id in callCategories
+        val permissionUses = untimed?.let { it.fg + it.bg } ?: 0L
+        val useSummary = !hasCalls && permissionUses > recorded
+        val refused = timed?.denied?.toLong() ?: 0L
+        val permissionRefused = untimed?.rejected ?: 0L
+        AppCategory(id, if (useSummary) permissionUses else recorded,
+            if (useSummary) untimed?.bg ?: 0L else timed?.unattended?.toLong() ?: 0L,
+            maxOf(refused, permissionRefused), timed != null, useSummary || permissionRefused > refused)
+    }
+}
+
+@Composable
+internal fun AppCategories(detail: AppDetail, categories: List<AppCategory>, wakeups: Wakeups?, onOpenTimeline: (String) -> Unit) {
     Column(Modifier.padding(top = 8.dp)) {
         if (categories.isEmpty() && wakeups == null) {
             EmptyCard(stringResource(R.string.timeline_empty))
             return@Column
         }
         Card {
-            categories.forEachIndexed { index, id ->
+            categories.forEachIndexed { index, category ->
                 if (index > 0) InsetDivider()
-                val observedCount = observed[id]
-                val systemCount = system[id]
-                val background = observedCount?.unattended?.toLong() ?: systemCount?.bg ?: 0
-                val total = observedCount?.count?.toLong() ?: systemCount?.let { it.fg + it.bg } ?: 0
-                val refused = observedCount?.denied?.toLong() ?: systemCount?.rejected ?: 0
+                val id = category.id
                 val subtitle = listOfNotNull(
-                    if (observedCount == null) stringResource(R.string.app_monitor_android) else null,
-                    background.takeIf { it > 0 }?.let {
+                    if (!category.hasTimedRecords) stringResource(R.string.app_monitor_summary_only) else null,
+                    category.background.takeIf { it > 0 }?.let {
                         stringResource(R.string.app_monitor_background_count, formatCount(it))
                     },
-                    if (observedCount != null && refused > 0) {
-                        stringResource(R.string.app_monitor_refused_count, formatCount(refused))
-                    } else null
+                    category.refused.takeIf { it > 0 && category.total > 0 }?.let {
+                        stringResource(R.string.app_monitor_refused_count, formatCount(it))
+                    }
                 ).takeIf { it.isNotEmpty() }?.joinToString(" · ")
                 val icon = when {
-                    systemCount?.vendor == true -> JiumiIcons.Info
+                    id.startsWith("vendor:") -> JiumiIcons.Info
                     id == "microphone" -> JiumiIcons.Microphone
                     else -> groupIcon(detail.groupOf[id]?.let(detail.groupIcons::get).orEmpty())
                 }
-                val count = if (total == 0L) stringResource(R.string.app_monitor_refused_count, formatCount(refused))
-                    else monitorCount(total)
-                AppCategoryRow(categoryTitle(id, systemCount), subtitle, icon, count) { selection = id }
+                AppCategoryRow(category.title(), subtitle, icon, category.count()) { onOpenTimeline(id) }
             }
             if (wakeups != null) {
                 if (categories.isNotEmpty()) InsetDivider()
                 AppCategoryRow(stringResource(R.string.section_wakeups),
                     stringResource(R.string.app_monitor_wakeups_scope), JiumiIcons.Alarm, monitorCount(wakeups.total)) {
-                    selection = DEVICE_WAKEUPS
+                    onOpenTimeline(DEVICE_WAKEUPS)
                 }
             }
         }
     }
+}
 
-    selection?.let { id ->
-        if (id == DEVICE_WAKEUPS && wakeups != null) {
-            AppCategoryDetail(stringResource(R.string.section_wakeups), onDismiss = { selection = null }) {
-                item { ListRow(monitorCount(wakeups.total), subtitle = stringResource(R.string.app_monitor_wakeups_scope)) }
-                item {
-                    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        MonitorNote(stringResource(R.string.wakeups_since_boot, formatDuration(wakeups.sinceBootMs)))
-                        MonitorNote(stringResource(R.string.wakeups_note))
-                    }
-                }
-                itemsIndexed(wakeups.receivers) { _, receiver ->
-                    InsetDivider(start = 16.dp)
-                    ListRow(receiver.name, subtitle = stringResource(R.string.recent_at, shortTime(receiver.lastAt))) {
-                        TrailingValue(monitorCount(receiver.wakes))
+internal fun LazyListScope.wakeupTimeline(wakeups: Wakeups?) {
+    item(key = "app-wakeups-summary") {
+        Column(Modifier.padding(top = 8.dp)) {
+            Card {
+                if (wakeups == null) ListRow(stringResource(R.string.app_monitor_wakeups_unavailable))
+                else {
+                    ListRow(stringResource(R.string.app_monitor_wakeups_scope),
+                        subtitle = stringResource(R.string.wakeups_note)) {
+                        TrailingValue(monitorCount(wakeups.total))
                     }
                 }
             }
-        } else if (id in categories) {
-            val observedCount = observed[id]
-            val systemCount = system[id]
-            AppCategoryDetail(categoryTitle(id, systemCount), onDismiss = { selection = null }) {
-                if (observedCount != null) item {
-                    ObservedCategoryCounts(observedCount, detail.routine) {
-                        selection = null
-                        onOpenTimeline(id)
-                    }
-                }
-                if (systemCount != null) item {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(stringResource(R.string.app_monitor_system_counts), style = MaterialTheme.typography.titleSmall)
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            MonitorStat(stringResource(R.string.app_monitor_foreground), formatCount(systemCount.fg), Modifier.weight(1f))
-                            MonitorStat(stringResource(R.string.filter_background), formatCount(systemCount.bg), Modifier.weight(1f))
-                            MonitorStat(stringResource(R.string.app_monitor_refused), formatCount(systemCount.rejected), Modifier.weight(1f))
-                        }
-                        MonitorNote(stringResource(R.string.app_monitor_counts_note))
-                    }
-                }
-                if (systemCount?.vendor != true) item {
-                    categoryDescription(id)?.let { description ->
-                        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { MonitorNote(description) }
-                    }
-                }
+        }
+    }
+    if (wakeups == null) return
+    itemsIndexed(wakeups.receivers) { index, receiver ->
+        CardSlice(first = index == 0, last = index == wakeups.receivers.lastIndex) {
+            if (index > 0) InsetDivider(start = 16.dp)
+            ListRow(receiver.name, subtitle = stringResource(R.string.recent_at, shortDateTime(receiver.lastAt))) {
+                TrailingValue(monitorCount(receiver.wakes))
             }
         }
     }
@@ -154,47 +144,7 @@ private fun AppCategoryRow(title: String, subtitle: String?, icon: ImageVector, 
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun AppCategoryDetail(title: String, onDismiss: () -> Unit, content: LazyListScope.() -> Unit) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.surface
-    ) {
-        LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)) {
-            item {
-                Text(title, modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
-                    style = MaterialTheme.typography.titleLarge)
-            }
-            content()
-        }
-    }
-}
-
-@Composable
-private fun ObservedCategoryCounts(summary: BehaviorSummary, routine: Boolean, onOpenTimeline: () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(stringResource(R.string.app_monitor_observed), style = MaterialTheme.typography.titleSmall)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MonitorStat(stringResource(R.string.app_monitor_total), formatCount(summary.count.toLong()), Modifier.weight(1f))
-            if (!routine) MonitorStat(stringResource(R.string.filter_background), formatCount(summary.unattended.toLong()), Modifier.weight(1f))
-            MonitorStat(stringResource(R.string.app_monitor_refused), formatCount(summary.denied.toLong()), Modifier.weight(1f))
-        }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween) {
-            MonitorNote(stringResource(R.string.recent_at, shortTime(summary.last)))
-            TextButton(onClick = onOpenTimeline) { Text(stringResource(R.string.app_monitor_view_timeline)) }
-        }
-    }
-}
-
-@Composable
-private fun categoryTitle(id: String, counts: SystemCount?): String =
-    if (counts?.vendor == true) stringResource(R.string.vendor_op, id.removePrefix("vendor:")) else categoryName(id)
-
-private const val DEVICE_WAKEUPS = "device-wakeups"
+internal const val DEVICE_WAKEUPS = "device-wakeups"
 
 internal fun LazyListScope.appNetworkItems(
     detail: AppDetail,
