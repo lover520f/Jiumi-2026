@@ -28,13 +28,21 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ybblab.jiumi.R
 import com.ybblab.jiumi.data.AppDetail
+import com.ybblab.jiumi.data.AppKey
+import com.ybblab.jiumi.data.AppSummary
+import com.ybblab.jiumi.data.AttentionRules
+import com.ybblab.jiumi.data.Report
+import com.ybblab.jiumi.data.Segments
+import com.ybblab.jiumi.data.TimelineSource
 import com.ybblab.jiumi.data.Destination
 import com.ybblab.jiumi.data.TimelineItem
 import com.ybblab.jiumi.data.Wakeups
 import com.ybblab.jiumi.ui.icons.JiumiIcons
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 internal data class AppCategory(val id: String, val total: Long, val background: Long, val refused: Long,
-    val hasTimedRecords: Boolean, val includesUntimedCounts: Boolean) {
+    val hasTimedRecords: Boolean, val includesUntimedCounts: Boolean, val hasUntimedUses: Boolean) {
     @Composable
     fun title(): String = if (id.startsWith("vendor:")) stringResource(R.string.vendor_op, id.removePrefix("vendor:"))
         else categoryName(id)
@@ -42,10 +50,12 @@ internal data class AppCategory(val id: String, val total: Long, val background:
     @Composable
     fun count(): String = when {
         total == 0L -> stringResource(R.string.app_monitor_refused_count, formatCount(refused))
-        includesUntimedCounts && hasTimedRecords -> stringResource(R.string.app_monitor_at_least, monitorCount(total))
+        hasUntimedUses && hasTimedRecords -> stringResource(R.string.app_monitor_at_least, monitorCount(total))
         else -> monitorCount(total)
     }
 }
+
+internal data class AppBehaviorTotals(val total: Long, val background: Long, val refused: Long, val lowerBound: Boolean)
 
 internal fun AppDetail.monitorCategories(): List<AppCategory> {
     val observed = summaries.associateBy { it.category }
@@ -64,8 +74,36 @@ internal fun AppDetail.monitorCategories(): List<AppCategory> {
         val permissionRefused = untimed?.rejected ?: 0L
         AppCategory(id, if (useSummary) permissionUses else recorded,
             if (useSummary) untimed?.bg ?: 0L else timed?.unattended?.toLong() ?: 0L,
-            maxOf(refused, permissionRefused), timed != null, useSummary || permissionRefused > refused)
+            maxOf(refused, permissionRefused), timed != null, useSummary || permissionRefused > refused, useSummary)
     }
+}
+
+/** A group may contain events that did not trigger the finding. Keep only its matching members. */
+internal suspend fun Report.appAttentionTimeline(key: AppKey, app: AppSummary?, finding: String): TimelineSource<TimelineItem> {
+    val peak = when (finding) {
+        AttentionRules.FREQUENT -> app?.frequent
+        AttentionRules.FREQUENT_DENIED -> app?.frequentDenied
+        else -> null
+    }
+    fun matches(item: TimelineItem): Boolean = when (finding) {
+        AttentionRules.BACKGROUND -> categoryOf(item) != null && isUnattended(item)
+        AttentionRules.SENT_IN_BACKGROUND -> (item as? TimelineItem.NetItem)?.sentInBackground == true
+        AttentionRules.FREQUENT, AttentionRules.FREQUENT_DENIED -> peak != null && item.t in peak.from..peak.to &&
+            categoryOf(item) == peak.category &&
+            ((item as? TimelineItem.AccessItem)?.access?.denied == true) == (finding == AttentionRules.FREQUENT_DENIED)
+        else -> false
+    }
+    val context = currentCoroutineContext()
+    val results = buildList {
+        for (entry in timeline) {
+            context.ensureActive()
+            if (entry.key != key) continue
+            val item = entry.item
+            if (item is TimelineItem.Segment) item.members.filterTo(this, ::matches)
+            else if (matches(item)) add(item)
+        }
+    }
+    return TimelineSource(Segments.merge(results)) { it }
 }
 
 @Composable

@@ -8,6 +8,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -32,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key as composeKey
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -68,13 +70,20 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.foundation.text.KeyboardOptions
 import com.ybblab.jiumi.MonitorController.Range
 import com.ybblab.jiumi.R
+import com.ybblab.jiumi.data.Activity
 import com.ybblab.jiumi.data.AppDetail
+import com.ybblab.jiumi.data.AttentionRules
+import com.ybblab.jiumi.data.SystemCount
+import com.ybblab.jiumi.data.TimelineItem
+import com.ybblab.jiumi.data.TimelineSource
 import com.ybblab.jiumi.data.AppKey
 import com.ybblab.jiumi.data.LogEntry
 import com.ybblab.jiumi.ui.icons.JiumiIcons
 import com.ybblab.jiumi.ui.theme.AppIconSize
 import com.ybblab.jiumi.ui.theme.StatusWarning
 import java.util.TimeZone
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private enum class AppMonitorView(val label: Int) {
     TIMELINE(R.string.section_timeline),
@@ -82,6 +91,7 @@ private enum class AppMonitorView(val label: Int) {
     CATEGORIES(R.string.view_categories)
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AppDetailScreen(
     controller: MonitorController,
@@ -125,42 +135,61 @@ fun AppDetailScreen(
     val showingWakeups = category == DEVICE_WAKEUPS
     var restoringScroll by remember { mutableStateOf(list.firstVisibleItemIndex > 0) }
     val ledger = state.ledger
-    // Worked out away from the main thread: a month of records takes a moment.
-    val activity by produceState<com.ybblab.jiumi.data.Activity?>(null, ledger, state.spans, key, category) {
-        value = ledger?.let { l ->
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                com.ybblab.jiumi.data.Activity.of(l.timeline.filter { it.key == key }, l.attention, l.apps,
-                    state.window.first, state.window.second, state.spans, l.systemSlots.filter { it.key == key }, category,
-                    routineKinds = l.routineKinds)
+    val app = remember(ledger, key) { ledger?.apps?.firstOrNull { it.key == key } }
+    val attention = remember(ledger, key) { ledger?.attention?.firstOrNull { key in it.apps }?.id }
+    var attentionFilter by rememberSaveable(key, state.shownRange) { mutableStateOf<String?>(null) }
+    val attentionFocus = attentionFilter
+    val totals = remember(categories) {
+        val counts = categories.filterNot { SystemCount.isVendor(it.id) }
+        counts.takeIf { it.isNotEmpty() }?.let {
+            AppBehaviorTotals(it.sumOf(AppCategory::total), it.sumOf(AppCategory::background),
+                it.sumOf(AppCategory::refused), it.any(AppCategory::hasUntimedUses))
+        }
+    }
+    val activity by produceState<Activity?>(null, ledger, detail, state.spans, state.window, key) {
+        value = detail?.let { current ->
+            withContext(Dispatchers.Default) {
+                Activity.of(current.items.map { LogEntry(key, it) }, ledger?.attention.orEmpty(), listOfNotNull(app),
+                    state.window.first, state.window.second, state.spans, routineKinds = ledger?.routineKinds.orEmpty(),
+                    includeRefused = false)
             }
         }
     }
     val live = state.running && (state.shownRange != Range.SESSION || state.sessionOpen)
-    var picked by remember(key, state.shownRange, category, state.window.first, activity?.buckets?.stepMs) { mutableStateOf<Int?>(null) }
+    var picked by remember(key, state.shownRange, state.window.first, activity?.buckets?.stepMs) { mutableStateOf<Int?>(null) }
 
-    val timelineQuery = Triple(state.shownRange, category, timelineFilter)
+    val attentionSource = composeKey(key, attentionFocus, state.shownRange) {
+        produceState<TimelineSource<TimelineItem>?>(null, ledger) {
+            value = if (attentionFocus != null && ledger != null) withContext(Dispatchers.Default) {
+                ledger.appAttentionTimeline(key, app, attentionFocus)
+            } else null
+        }
+    }.value
+    val timelineQuery = listOf(state.shownRange, category, timelineFilter, attentionFocus)
     val toggled = rememberToggledDays(key, timelineQuery)
-    val timeline = detail?.takeIf { view == AppMonitorView.TIMELINE && !showingWakeups }?.let { current ->
-        rememberTimeline(controller, current.timelineSource, timelineQuery, list) {
+    val source = if (attentionFocus != null) attentionSource else detail?.timelineSource
+    val timeline = source?.takeIf { view == AppMonitorView.TIMELINE && !showingWakeups }?.let { current ->
+        rememberTimeline(controller, current, timelineQuery, list) {
             (category == null || categoryOf(it) == category) && timelineFilter.matches(it)
         }
     }
-    val days = rememberTimelineDays(timeline?.days.orEmpty(), toggled.value, latestOnly = category != null)
+    val filterActive = category != null || timelineFilter != TimelineFilter.ALL || attentionFocus != null
+    val days = rememberTimelineDays(timeline?.days.orEmpty(), toggled.value, latestOnly = filterActive)
 
     val showAccess = key.pkg != null && key.uid >= 0 && Management.isPackageName(key.pkg) &&
         managed?.refusal?.reason != Refusal.Reason.SELF &&
         managed?.facts?.let { it.installed && it.hasCode == true } == true
-    val chart = activity.takeIf { detail?.summaries?.isNotEmpty() == true }
-    val tabsIndex = 3 + listOf(managed != null, showAccess, chart != null).count { it }
+    val chart = activity.takeIf { totals != null }
+    val attentionIndex = 3 + listOf(managed != null, showAccess, chart != null).count { it }
+    val tabsIndex = attentionIndex + if (attention != null) 1 else 0
     val density = LocalDensity.current
     var switchSpacing by rememberSaveable(state.shownRange) { mutableIntStateOf(0) }
-    var settlingSwitch by remember { mutableStateOf(false) }
+    var pendingScroll by remember { mutableStateOf<Pair<Int, Int>?>(null) }
 
     fun holdScrollForSwitch(index: Int = list.firstVisibleItemIndex, offset: Int = list.firstVisibleItemScrollOffset) {
         // A shorter result must still be tall enough to keep the selector at its current position.
-        list.requestScrollToItem(index, offset)
         switchSpacing = list.layoutInfo.viewportSize.height
-        settlingSwitch = true
+        pendingScroll = index to offset
     }
 
     fun selectView(next: AppMonitorView) {
@@ -170,20 +199,34 @@ fun AppDetailScreen(
             categoryScrollIndex = -1
             category = null
         } else holdScrollForSwitch()
+        attentionFilter = null
         view = next
     }
-    val inCategoryTimeline = view == AppMonitorView.TIMELINE && category != null
-    BackHandler(enabled = inCategoryTimeline) { selectView(AppMonitorView.CATEGORIES) }
 
-    LaunchedEffect(view, timeline, timelineQuery) {
-        if (!settlingSwitch || (view == AppMonitorView.TIMELINE && !showingWakeups && timeline == null)) return@LaunchedEffect
+    fun clearFilter(index: Int = tabsIndex) {
+        holdScrollForSwitch(index, 0)
+        category = null
+        categoryScrollIndex = -1
+        attentionFilter = null
+        timelineFilter = TimelineFilter.ALL
+    }
+
+    val inCategoryTimeline = view == AppMonitorView.TIMELINE && category != null
+    BackHandler(enabled = inCategoryTimeline || attentionFocus != null) {
+        if (inCategoryTimeline) selectView(AppMonitorView.CATEGORIES) else clearFilter(attentionIndex)
+    }
+
+    LaunchedEffect(view, timeline, timelineQuery, pendingScroll) {
+        val (index, offset) = pendingScroll ?: return@LaunchedEffect
+        if (view == AppMonitorView.TIMELINE && !showingWakeups && timeline == null) return@LaunchedEffect
         withFrameNanos {}
+        list.scrollToItem(index, offset)
         withFrameNanos {}
         val layout = list.layoutInfo
         val spacer = layout.visibleItemsInfo.firstOrNull { it.key == "app-switch-space" }
         val gap = spacer?.let { layout.viewportEndOffset - layout.afterContentPadding - it.offset }
         switchSpacing = (gap ?: 0).coerceIn(0, switchSpacing)
-        settlingSwitch = false
+        pendingScroll = null
     }
 
     // Avoid clamping a restored offset before its rows return.
@@ -202,7 +245,13 @@ fun AppDetailScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp)
     ) {
         item(key = "app-back") {
-            IconButton(onClick = { if (inCategoryTimeline) selectView(AppMonitorView.CATEGORIES) else onBack() }) {
+            IconButton(onClick = {
+                when {
+                    inCategoryTimeline -> selectView(AppMonitorView.CATEGORIES)
+                    attentionFocus != null -> clearFilter(attentionIndex)
+                    else -> onBack()
+                }
+            }) {
                 Icon(JiumiIcons.ArrowBack, contentDescription = stringResource(R.string.action_back),
                     tint = MaterialTheme.colorScheme.onBackground)
             }
@@ -276,7 +325,23 @@ fun AppDetailScreen(
         chart?.let {
             item(key = "app-activity") {
                 Column(Modifier.padding(top = 12.dp)) {
-                    Card { ActivityCard(it, state.shownRange, live, picked, { picked = it }) }
+                    Card { ActivityCard(it, state.shownRange, live, picked, { picked = it }, appTotals = totals) }
+                }
+            }
+        }
+        if (attention != null) item(key = "app-attention") {
+            Column(Modifier.padding(top = 12.dp)) {
+                GroupTitle(stringResource(R.string.attention_title))
+                Card {
+                    ListRow(attentionName(attention), leading = { IconTile(attentionIcon(attention)) },
+                        onClick = {
+                            holdScrollForSwitch(tabsIndex, 0)
+                            category = null
+                            categoryScrollIndex = -1
+                            timelineFilter = TimelineFilter.ALL
+                            attentionFilter = attention
+                            view = AppMonitorView.TIMELINE
+                        }) { Chevron() }
                 }
             }
         }
@@ -292,7 +357,7 @@ fun AppDetailScreen(
         when (view) {
             AppMonitorView.TIMELINE -> {
                 val summaryOnly = selectedCategory?.hasTimedRecords == false
-                if (!showingWakeups && !summaryOnly) item(key = "app-timeline-filter") {
+                if (!showingWakeups && !summaryOnly && attentionFocus == null) item(key = "app-timeline-filter") {
                     FilterChips(TimelineFilter.entries.map { stringResource(it.label) }, timelineFilter.ordinal,
                         Modifier.padding(top = 4.dp)) {
                         val next = TimelineFilter.entries[it]
@@ -302,13 +367,24 @@ fun AppDetailScreen(
                         }
                     }
                 }
-                if (category != null) item(key = "app-selected-category") {
-                    val title = if (showingWakeups) stringResource(R.string.section_wakeups)
-                        else selectedCategory?.title() ?: categoryName(category.orEmpty())
-                    Row(Modifier.padding(vertical = 4.dp)) {
-                        ActionText(title + " ✕") {
-                            holdScrollForSwitch()
-                            category = null
+                if (filterActive) stickyHeader(key = "app-active-filter") {
+                    val title = when {
+                        attentionFocus != null -> attentionName(attentionFocus)
+                        showingWakeups -> stringResource(R.string.section_wakeups)
+                        category != null -> selectedCategory?.title() ?: categoryName(category.orEmpty())
+                        else -> stringResource(timelineFilter.label)
+                    }
+                    val background = if (category != null && timelineFilter == TimelineFilter.BACKGROUND)
+                        stringResource(timelineFilter.label) else null
+                    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(start = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                            Text(title, style = MaterialTheme.typography.labelLarge, maxLines = 2,
+                                overflow = TextOverflow.Ellipsis)
+                            if (background != null) Text(background, style = MaterialTheme.typography.bodySmall)
+                        }
+                        TextButton(onClick = { clearFilter() }) {
+                            Text(stringResource(R.string.app_monitor_clear_filter))
                         }
                     }
                 }
@@ -332,11 +408,13 @@ fun AppDetailScreen(
                     }
                 }
                 if (!summaryOnly && timeline?.days?.isEmpty() == true) item {
-                    Column(Modifier.padding(top = 12.dp)) { EmptyCard(stringResource(R.string.timeline_empty)) }
+                    val message = if (attentionFocus == AttentionRules.BACKGROUND &&
+                        (app?.systemBackground ?: 0L) > 0L) R.string.app_monitor_all_times_unknown else R.string.timeline_empty
+                    Column(Modifier.padding(top = 12.dp)) { EmptyCard(stringResource(message)) }
                 }
                 val groupOf = detail?.groupOf.orEmpty()
                 val groupIcons = detail?.groupIcons.orEmpty()
-                timelineItems(days, timeline?.records, "app-timeline", toggled::toggle) { item, first, last ->
+                timelineItems(days, timeline?.records, "app-timeline", toggled::toggle, stickyDates = !filterActive) { item, first, last ->
                     LogRow(item, routine, recordIcon(item, groupOf, groupIcons), app = null, first = first, last = last,
                         onClick = { onOpenLog(LogEntry(key, item)) })
                 }
@@ -352,7 +430,7 @@ fun AppDetailScreen(
                             categoryScrollIndex = list.firstVisibleItemIndex
                             categoryScrollOffset = list.firstVisibleItemScrollOffset
                             holdScrollForSwitch(tabsIndex, 0)
-                            toggled.value = emptyList()
+                            attentionFilter = null
                             category = id
                             timelineFilter = TimelineFilter.ALL
                             view = AppMonitorView.TIMELINE

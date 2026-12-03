@@ -448,6 +448,9 @@
     <string name="app_monitor_background_count">Background ×%1$s</string>
     <string name="app_monitor_refused_count">Refused ×%1$s</string>
     <string name="app_monitor_at_least">At least %1$s</string>
+    <string name="app_monitor_behavior_total">Behavior total</string>
+    <string name="app_monitor_timed_curve">Trend uses records with known times</string>
+    <string name="app_monitor_clear_filter">Clear filter</string>
     <string name="app_monitor_summary_only">Summary only</string>
     <string name="app_monitor_recorded">Recorded %1$s</string>
     <string name="app_monitor_some_times_unknown">Exact times are unavailable for some records.</string>

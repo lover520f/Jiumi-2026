@@ -443,6 +443,9 @@
     <string name="app_monitor_background_count">后台 %1$s 次</string>
     <string name="app_monitor_refused_count">拒绝 %1$s 次</string>
     <string name="app_monitor_at_least">至少 %1$s</string>
+    <string name="app_monitor_behavior_total">行为总计</string>
+    <string name="app_monitor_timed_curve">曲线按已知时间绘制</string>
+    <string name="app_monitor_clear_filter">清除筛选</string>
     <string name="app_monitor_summary_only">仅有汇总</string>
     <string name="app_monitor_recorded">记录到 %1$s</string>
     <string name="app_monitor_some_times_unknown">部分记录的具体时间未知。</string>
